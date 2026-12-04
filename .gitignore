@@ -7,3 +7,10 @@ __pycache__/
 .env
 .env.*
 !.env.example
+.venv-*/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.ipynb_checkpoints/
