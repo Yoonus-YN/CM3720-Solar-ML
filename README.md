@@ -60,9 +60,13 @@ The latest evaluation summary is available in
 ## Exploratory analysis
 
 Open `notebooks/solar_ghi_eda.ipynb` in VS Code and select the project's
-`.venv-clean\Scripts\python.exe` as the notebook kernel. The EDA notebook is
-still being completed; do not cite its findings until the notebook has been
-run and its outputs reviewed.
+`.venv-clean\Scripts\python.exe` as the notebook kernel. The notebook has been
+run and reviewed: it checks daily-data coverage and integrity, compares site
+distributions and seasonal patterns, and evaluates saved test predictions.
+Its findings and charts are recorded in the notebook; the main result is that
+Ridiyagama has higher mean daily GHI in this dataset, while the
+validation-selected Linear Regression model has modest held-out test R²
+(`0.135` combined).
 
 ## Run the prediction app
 

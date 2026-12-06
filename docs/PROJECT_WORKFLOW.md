@@ -24,7 +24,7 @@ uses the measured GHI from the day being predicted.
 | `src/resolve_ridiyagama_duplicates.py` | Checks and resolves the identified duplicate timestamp. |
 | `src/prepare_daily_ghi.py` | Converts minute readings to daily GHI and applies the coverage threshold. |
 | `src/train_daily_ghi_model.py` | Builds leakage-safe features, chronological splits, model tuning, evaluation, and saved artifacts. |
-| `notebooks/solar_ghi_eda.ipynb` | Intended exploratory data analysis notebook. It still needs to be completed and successfully run. |
+| `notebooks/solar_ghi_eda.ipynb` | Executed exploratory analysis of daily-data integrity, site distributions, monthly patterns, and test errors. |
 | `models/` | Serialized model(s) and training metadata. |
 | `reports/` | Audits, metric tables, and validation/test predictions. |
 | `app.py` | Streamlit prediction, historical trend, and model comparison interface. |
@@ -87,12 +87,20 @@ calculating daily totals.
 
 ### 5. Exploratory data analysis
 
-The planned EDA examines daily and monthly GHI trends, site distributions,
-coverage and missing dates, and station-to-station differences with plots.
-It belongs in `notebooks/solar_ghi_eda.ipynb`, with markdown interpretation
-after each analysis. This stage is **not yet verified complete**: the notebook
-kernel selection currently fails in VS Code, so its analysis cells must be run
-after selecting a working `.venv-clean` kernel.
+`notebooks/solar_ghi_eda.ipynb` was executed with the `.venv-clean` Python 3.12
+kernel. It checks the derived daily file for required fields, missing values,
+duplicate site/date records, and coverage; plots station-level distributions,
+monthly trends, and month-of-year averages; and compares saved test metrics
+and prediction residuals by site. Markdown cells interpret each analysis.
+
+The observed file has 1,461 site-days, no missing required values or duplicate
+site/date pairs, and minimum daily coverage of 0.999. Ridiyagama's mean daily
+GHI is 5.416 kWh/m²/day versus 4.491 at Castlereagh. The month-of-year patterns
+differ between stations, but the record is only about 2.5 years, so these are
+descriptive rather than long-term seasonal estimates. Eleven low Ridiyagama
+values fall below its IQR lower fence; they are candidates for source-record
+review, not confirmed errors. See the notebook for charts and held-out model
+error analysis.
 
 ### 6. Daily dataset and target engineering
 
@@ -168,8 +176,8 @@ python -m unittest discover -s tests -v
 ```
 
 The repository includes setup instructions, a data card, this workflow guide,
-model metrics, and prediction files. Before submission, complete and run the
-EDA notebook, refresh the audit outputs, capture application screenshots, and
+the executed EDA notebook, model metrics, and prediction files. Before
+submission, refresh the audit outputs, capture application screenshots, and
 prepare the final assignment report, presentation, and viva answers required
 by the lecturer.
 

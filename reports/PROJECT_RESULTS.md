@@ -17,6 +17,22 @@ task. Evaluation uses chronological splits and reports MAE, RMSE, and R².
 Both stations appear for every included target date. The selected model is
 refit on train plus validation before test evaluation.
 
+## Exploratory analysis
+
+The executed notebook checks 1,461 site-days from 2024-01-13 through
+2026-06-29. It found no missing required values or duplicate site/date pairs;
+minimum daily coverage is 0.999. Mean daily GHI is 4.491 kWh/m²/day at
+Castlereagh and 5.416 at Ridiyagama. The month-of-year averages show different
+patterns by site, but should be treated as descriptive because the record is
+only about 2.5 years. The IQR rule flags 11 low Ridiyagama values for review;
+they are not assumed to be data errors.
+
+The notebook also validates that all 160 test predictions use the immediately
+preceding day's data, then plots actual-versus-predicted values and residuals
+for the validation-selected model. Linear Regression's test MAE is 1.213 at
+Castlereagh and 1.060 at Ridiyagama, with prediction-minus-actual mean errors
+of -0.095 and +0.193 kWh/m²/day, respectively.
+
 ## Model selection
 
 Linear Regression had the lowest combined validation MAE among the learned
