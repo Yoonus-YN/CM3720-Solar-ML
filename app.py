@@ -34,7 +34,6 @@ FORECAST_HORIZONS = {
     "1 month": pd.DateOffset(months=1),
     "6 months": pd.DateOffset(months=6),
     "1 year": pd.DateOffset(years=1),
-    "5 years": pd.DateOffset(years=5),
 }
 
 st.set_page_config(
@@ -297,18 +296,24 @@ else:
 
 recent_observations = site_history.loc[site_history["date"] <= origin]
 recent_mean = recent_observations.tail(30)[TARGET_COLUMN].mean()
-summary_columns = st.columns(4)
+summary_columns = st.columns(2)
 summary_columns[0].metric(
-    "Latest observed daily GHI",
-    f"{latest_observation:.2f} kWh/m²/day",
-    help=f"Latest {site} observation in the selected dataset.",
+    "Latest GHI",
+    f"{latest_observation:.2f}",
+    help=(
+        "kWh/m²/day. Latest "
+        f"{site} observation in the selected dataset."
+    ),
 )
 summary_columns[1].metric(
-    "Recent 30-reading average",
-    f"{recent_mean:.2f} kWh/m²/day",
+    "30-day mean GHI",
+    f"{recent_mean:.2f}",
+    help="kWh/m²/day.",
 )
-summary_columns[2].metric("Forecast origin", f"{origin:%d %b %Y}")
-summary_columns[3].metric("Data source", data_source)
+st.caption(
+    f"Data through {origin:%Y-%m-%d} · Source: {data_source} · "
+    "GHI in kWh/m²/day."
+)
 
 forecast_tab, trends_tab, performance_tab = st.tabs(
     ["Forecast", "History & trends", "Model performance"]
@@ -358,17 +363,20 @@ with forecast_tab:
                 )
             forecast_columns = st.columns(3)
             forecast_columns[0].metric(
-                "Mean projected daily GHI",
-                f"{forecast[FORECAST_COLUMN].mean():.2f} kWh/m²/day",
+                "Mean GHI",
+                f"{forecast[FORECAST_COLUMN].mean():.2f}",
+                help="kWh/m²/day.",
             )
             forecast_columns[1].metric(
-                "Projected GHI on horizon end",
-                f"{forecast[FORECAST_COLUMN].iloc[-1]:.2f} kWh/m²/day",
+                "Final-day GHI",
+                f"{forecast[FORECAST_COLUMN].iloc[-1]:.2f}",
+                help="kWh/m²/day.",
             )
             forecast_columns[2].metric(
-                "Projection ends",
-                f"{forecast['date'].iloc[-1]:%d %b %Y}",
+                "End date",
+                f"{forecast['date'].iloc[-1]:%d %b}",
             )
+            st.caption("Projected GHI values are in kWh/m²/day.")
             if METRICS_FILE.exists():
                 forecast_metrics = pd.read_csv(METRICS_FILE)
                 test_metric = forecast_metrics.loc[
@@ -551,19 +559,33 @@ with performance_tab:
             & (metrics["site_scope"] == selected_scope),
             ["model", "n_samples", "mae", "rmse", "r2"],
         ].sort_values("mae")
+        sample_count = (
+            int(selected_metrics["n_samples"].iloc[0])
+            if not selected_metrics.empty
+            else 0
+        )
         st.dataframe(
-            selected_metrics.round(3),
+            selected_metrics[["model", "mae", "rmse", "r2"]]
+            .round(3)
+            .rename(
+                columns={
+                    "model": "Model",
+                    "mae": "MAE",
+                    "rmse": "RMSE",
+                    "r2": "R²",
+                }
+            ),
             hide_index=True,
             use_container_width=True,
             column_config={
-                "mae": st.column_config.NumberColumn(
-                    "MAE", format="%.3f kWh/m²/day"
-                ),
-                "rmse": st.column_config.NumberColumn(
-                    "RMSE", format="%.3f kWh/m²/day"
-                ),
-                "r2": st.column_config.NumberColumn("R²", format="%.3f"),
+                "MAE": st.column_config.NumberColumn("MAE", format="%.2f"),
+                "RMSE": st.column_config.NumberColumn("RMSE", format="%.2f"),
+                "R²": st.column_config.NumberColumn("R²", format="%.2f"),
             },
+        )
+        st.caption(
+            f"MAE and RMSE are in kWh/m²/day; R² is unitless. "
+            f"Evaluation uses {sample_count} site-day records."
         )
 
         st.markdown("#### Actual versus predicted")

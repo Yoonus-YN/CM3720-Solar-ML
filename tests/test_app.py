@@ -43,13 +43,11 @@ class SolarAppTests(unittest.TestCase):
         self.assertEqual(len(app.exception), 0)
         self.assertTrue(
             any(
-                item.label == "Mean projected daily GHI"
+                item.label == "Mean GHI"
                 for item in app.metric
             )
         )
-        self.assertTrue(
-            any(item.label == "Projected GHI on horizon end" for item in app.metric)
-        )
+        self.assertTrue(any(item.label == "Final-day GHI" for item in app.metric))
         self.assertTrue(
             any("Historical replay only" in item.value for item in app.warning)
         )
@@ -64,6 +62,10 @@ class SolarAppTests(unittest.TestCase):
             item
             for item in app.selectbox
             if item.label == "Future forecast horizon"
+        )
+        self.assertEqual(
+            horizon_selectbox.options,
+            ["Next day", "1 month", "6 months", "1 year"],
         )
         horizon_selectbox.select("1 month").run(timeout=30)
         app.button[0].click().run(timeout=30)
@@ -86,7 +88,7 @@ class SolarAppTests(unittest.TestCase):
         self.assertEqual(len(app.exception), 0)
         self.assertTrue(
             any(
-                item.label == "Mean projected daily GHI"
+                item.label == "Mean GHI"
                 for item in app.metric
             )
         )

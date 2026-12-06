@@ -172,10 +172,10 @@ streamlit run app.py
 The dashboard lets the user choose a station, forecast origin, forecast
 horizon, and historical chart window. Historical windows include 1 month,
 6 months, 1 year, and 5 years (or all available data). Forecast choices are
-next day, 1 month, 6 months, 1 year, and 5 years; horizons beyond one day are
-recursive projections that feed predicted values back into model inputs.
-They are experimental, have no calibrated long-range uncertainty intervals,
-and are not weather forecasts. The dashboard displays data freshness,
+next day, 1 month, 6 months, and 1 year; horizons beyond one day are recursive
+projections that feed predicted values back into model inputs. They are
+experimental, have no calibrated long-range uncertainty intervals, and are
+not weather forecasts. The dashboard displays data freshness,
 historical trends, validation/test metrics, and actual-versus-predicted
 values. An optional updated daily CSV must include `date`, `site`, and
 `ghi_kwh_m2_day`. Uploading a CSV refreshes the data for that app session; it

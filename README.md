@@ -86,8 +86,8 @@ streamlit run app.py
 ```
 
 The dashboard supports historical chart windows of 1 month, 6 months, 1 year,
-and 5 years, plus all available history. It can generate next-day, 1-month,
-6-month, 1-year, and 5-year projections from 30 consecutive daily readings.
+and 5 years, plus all available history. Forecast horizons are next day,
+1 month, 6 months, and 1 year, generated from 30 consecutive daily readings.
 Forecasts beyond one day are experimental recursive projections: predicted
 values become later model inputs, no weather forecast is supplied, and the
 model has not been validated at those horizons. No calibrated long-range
