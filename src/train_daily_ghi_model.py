@@ -17,7 +17,8 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 DAILY_DATA_FILE = PROJECT_DIR / "data" / "processed" / "daily_ghi.csv"
 MODEL_DIR = PROJECT_DIR / "models"
 REPORT_DIR = PROJECT_DIR / "reports"
-MODEL_FILE = MODEL_DIR / "daily_ghi_best_complex.joblib"
+MODEL_FILE = MODEL_DIR / "daily_ghi_best_model.joblib"
+BEST_COMPLEX_MODEL_FILE = MODEL_DIR / "daily_ghi_best_complex.joblib"
 METRICS_FILE = REPORT_DIR / "daily_ghi_model_metrics.csv"
 VALIDATION_PREDICTIONS_FILE = REPORT_DIR / "daily_ghi_validation_predictions.csv"
 PREDICTIONS_FILE = REPORT_DIR / "daily_ghi_test_predictions.csv"
@@ -340,6 +341,12 @@ def prediction_output(
     return output
 
 
+def select_best_model(validation_scores: dict[str, float]) -> str:
+    if not validation_scores:
+        raise ValueError("No validation scores are available for model selection.")
+    return min(validation_scores, key=validation_scores.get)
+
+
 def main() -> None:
     if not DAILY_DATA_FILE.exists():
         raise FileNotFoundError(
@@ -507,15 +514,19 @@ def main() -> None:
         )
 
     advanced_models = ("Random Forest", "Gradient Boosting", "CatBoost")
+    best_model_name = select_best_model(validation_scores)
     best_complex_name = min(
         advanced_models,
         key=lambda name: validation_scores[name],
     )
-    best_complex_model = fitted_models[best_complex_name]
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(best_complex_model, MODEL_FILE)
+    joblib.dump(fitted_models[best_model_name], MODEL_FILE)
+    joblib.dump(
+        fitted_models[best_complex_name],
+        BEST_COMPLEX_MODEL_FILE,
+    )
     pd.DataFrame(metric_rows).to_csv(METRICS_FILE, index=False)
     validation_predictions.to_csv(
         VALIDATION_PREDICTIONS_FILE,
@@ -543,10 +554,12 @@ def main() -> None:
         }
 
     metadata = {
-        "selected_model": best_complex_name,
-        "selected_parameters": selected_parameters[best_complex_name],
+        "selected_model": best_model_name,
+        "selected_parameters": selected_parameters[best_model_name],
         "selection_metric": "combined-site validation MAE",
-        "selection_validation_mae": validation_scores[best_complex_name],
+        "selection_validation_mae": validation_scores[best_model_name],
+        "best_complex_model": best_complex_name,
+        "best_complex_validation_mae": validation_scores[best_complex_name],
         "target": "Daily GHI for target_date in kWh/m^2/day",
         "forecast_horizon_days": 1,
         "evaluation_scope": (
@@ -566,7 +579,11 @@ def main() -> None:
     print("Chronological splits:")
     print(json.dumps(split_ranges, indent=2))
     print(
-        "Best complex model by combined-site validation MAE: "
+        "Selected model by combined-site validation MAE: "
+        f"{best_model_name} ({validation_scores[best_model_name]:.3f})"
+    )
+    print(
+        "Best ensemble model by combined-site validation MAE: "
         f"{best_complex_name} ({validation_scores[best_complex_name]:.3f})"
     )
     print(
@@ -575,6 +592,7 @@ def main() -> None:
         .to_string(index=False)
     )
     print(f"Saved model: {MODEL_FILE}")
+    print(f"Saved best ensemble model: {BEST_COMPLEX_MODEL_FILE}")
     print(f"Saved metrics: {METRICS_FILE}")
     print(f"Saved validation predictions: {VALIDATION_PREDICTIONS_FILE}")
     print(f"Saved test predictions: {PREDICTIONS_FILE}")

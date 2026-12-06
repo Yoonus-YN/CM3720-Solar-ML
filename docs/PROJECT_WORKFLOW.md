@@ -1,0 +1,193 @@
+# Project workflow and code walkthrough
+
+## What the project predicts
+
+The project estimates the next calendar day's measured daily global horizontal
+irradiation (GHI), in `kWh/m²/day`, for the Castlereagh and Ridiyagama stations.
+It is a one-day-ahead regression demonstration, not an electricity-generation
+estimate or a live weather forecast.
+
+The raw source measurements are one-minute observations. The model's inputs
+are the site's recent daily GHI history and known calendar features. It never
+uses the measured GHI from the day being predicted.
+
+## Repository map
+
+| Path | Purpose |
+| --- | --- |
+| `data/raw/local_measurements/` | Original downloaded station CSVs. Keep these originals unchanged and local unless redistribution is authorized. |
+| `data/processed/` | Repaired/deduplicated station files and the daily modeling table. |
+| `data/metadata/` | Station measurement metadata. |
+| `data/DATA_CARD.md` | Dataset source, license, fields, preparation, and limitations. |
+| `src/audit_solar_data_quality.py` | Missing-value, timestamp, range, and comments audit. |
+| `src/repair_ridiyagama_csv.py` | Repairs malformed Ridiyagama CSV records while preserving the original file. |
+| `src/resolve_ridiyagama_duplicates.py` | Checks and resolves the identified duplicate timestamp. |
+| `src/prepare_daily_ghi.py` | Converts minute readings to daily GHI and applies the coverage threshold. |
+| `src/train_daily_ghi_model.py` | Builds leakage-safe features, chronological splits, model tuning, evaluation, and saved artifacts. |
+| `notebooks/solar_ghi_eda.ipynb` | Intended exploratory data analysis notebook. It still needs to be completed and successfully run. |
+| `models/` | Serialized model(s) and training metadata. |
+| `reports/` | Audits, metric tables, and validation/test predictions. |
+| `app.py` | Streamlit prediction, historical trend, and model comparison interface. |
+| `tests/` | Focused tests for auditing, aggregation, split/feature logic, and the app. |
+
+## Twelve stages: what each stage does
+
+### 1. Project setup and environment
+
+Use the project virtual environment so the scripts use the pinned dependencies
+from `requirements.txt`. From PowerShell in the repository root:
+
+```powershell
+py -m venv .venv-clean
+.\.venv-clean\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Do not type the PowerShell prompt itself; enter only the commands after `>`.
+For notebook work, select `.venv-clean\Scripts\python.exe` as the notebook
+kernel in VS Code.
+
+### 2. Dataset collection and documentation
+
+Download the solar measurement CSVs and station metadata from the source listed
+in `data/DATA_CARD.md`. Put the solar CSVs at:
+
+- `data/raw/local_measurements/castlereagh_solar_raw.csv`
+- `data/raw/local_measurements/ridiyagama_solar_raw.csv`
+
+Keep the raw CSVs unchanged. The public GitHub repository intentionally omits
+the large raw/intermediate files; obtain them from the cited source locally.
+The source is attributed in the data card and is identified as CC BY 4.0.
+
+### 3. Raw inspection and quality auditing
+
+Run the inspection/audit scripts to identify column layouts, malformed rows,
+missing measurements, invalid timestamps, duplicates, and unusual values.
+The consolidated audit can be run after preparing the repaired/deduplicated
+Ridiyagama file:
+
+```powershell
+python src\repair_ridiyagama_csv.py
+python src\resolve_ridiyagama_duplicates.py
+python src\audit_solar_data_quality.py
+```
+
+The audit writes missing-value summaries to `reports/`. It skips the units row
+only for the Castlereagh input; Ridiyagama's repaired file also contains its
+units row. Invalid timestamps are not treated as duplicate valid timestamps.
+
+### 4. Data cleaning and preparation
+
+`repair_ridiyagama_csv.py` reconstructs malformed rows caused by commas in
+comments and inserts the known missing measurement field where appropriate.
+It validates row widths and leaves the original raw CSV unchanged.
+`resolve_ridiyagama_duplicates.py` checks duplicate timestamps in the repaired
+file. The daily aggregation also averages same-timestamp measurements before
+calculating daily totals.
+
+### 5. Exploratory data analysis
+
+The planned EDA examines daily and monthly GHI trends, site distributions,
+coverage and missing dates, and station-to-station differences with plots.
+It belongs in `notebooks/solar_ghi_eda.ipynb`, with markdown interpretation
+after each analysis. This stage is **not yet verified complete**: the notebook
+kernel selection currently fails in VS Code, so its analysis cells must be run
+after selecting a working `.venv-clean` kernel.
+
+### 6. Daily dataset and target engineering
+
+`src/prepare_daily_ghi.py` reads minute measurements, parses timestamps,
+averages duplicate timestamps, clips negative GHI to zero, and aggregates
+valid readings by local calendar day. It estimates daily irradiation with:
+
+```text
+daily GHI (kWh/m²/day) = sum of minute GHI values (W/m²) / 60,000
+```
+
+Only days with at least 95% of the expected 1,440 valid minutes are kept. The
+result is `data/processed/daily_ghi.csv`.
+
+### 7. Feature engineering
+
+`build_supervised_data()` in `src/train_daily_ghi_model.py` creates the
+next-day target. Features include GHI lags at 1, 2, 3, 7, 14, and 30 days,
+7- and 30-day rolling means, station identity, and target-day annual
+seasonality encoded as sine/cosine. If any of the preceding 30 calendar days
+is missing, that example is omitted rather than filling it with future data.
+
+### 8. Chronological train, validation, and test preparation
+
+The shared target dates are sorted and split in time order into 70% training,
+15% validation, and 15% test. Both sites stay together on a target date. The
+validation set chooses the model configuration. Each final candidate is then
+refit on train plus validation, and test is used for final, held-out
+measurement only.
+
+The previous-day GHI value is included as a persistence baseline.
+
+### 9. Machine-learning model development
+
+The script compares Linear Regression, Random Forest, Gradient Boosting, and
+CatBoost. Scaling and one-hot encoding are kept inside scikit-learn pipelines,
+so fitted preprocessing is learned only from the training portion of a split.
+
+### 10. Tuning and evaluation
+
+The current script evaluates a small, explicit parameter candidate set on the
+validation period. The selected model is the learned model with the lowest
+combined-site validation MAE; the best tree-ensemble model is also saved for
+comparison. This fixed search is reproducible and laptop-friendly; Optuna is
+not currently used.
+
+MAE, RMSE, and R² are reported for train, validation, and test, separately for
+each site and combined. Do not select a model by its test score. Prediction
+tables are saved in `reports/daily_ghi_validation_predictions.csv` and
+`reports/daily_ghi_test_predictions.csv`.
+
+### 11. Streamlit application
+
+Run:
+
+```powershell
+streamlit run app.py
+```
+
+The application lets the user choose a station and a cutoff date, then
+forecasts the following day from the previous 30 consecutive daily readings.
+It also displays the selected station's daily and monthly historical trend,
+validation/test metric comparisons, and actual-versus-predicted values. An
+optional uploaded daily CSV must include `date`, `site`, and
+`ghi_kwh_m2_day`.
+
+### 12. Testing, documentation, and submission
+
+Run the focused project tests:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The repository includes setup instructions, a data card, this workflow guide,
+model metrics, and prediction files. Before submission, complete and run the
+EDA notebook, refresh the audit outputs, capture application screenshots, and
+prepare the final assignment report, presentation, and viva answers required
+by the lecturer.
+
+## Current model result to explain
+
+The model is chosen using validation data only. On the recorded run, Linear
+Regression had the lowest combined validation MAE (about `0.980
+kWh/m²/day`), while Random Forest was the best of the three tree-ensemble
+candidates. Their held-out test results are recorded in
+`reports/daily_ghi_model_metrics.csv`. Test results should be reported as
+final evaluation, not used to retune the model.
+
+## Important limitations
+
+- Only two measurement stations and roughly two years of records are
+  represented.
+- A daily record is estimated from minute samples and filtered by coverage.
+- Missing calendar days prevent construction of affected 30-day histories.
+- The result predicts irradiance, not PV-system energy output.
+- NASA POWER is not required for this project and should only be added as a
+  separately documented supplementary comparison if approved.

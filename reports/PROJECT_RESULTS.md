@@ -1,0 +1,74 @@
+# Solar GHI model results
+
+## Task
+
+Predict next-day daily GHI irradiation (`kWh/m²/day`) at Castlereagh and
+Ridiyagama using daily GHI history and calendar features. This is a regression
+task. Evaluation uses chronological splits and reports MAE, RMSE, and R².
+
+## Evaluation design
+
+| Split | Target dates | Site-day rows | Use |
+| --- | --- | ---: | --- |
+| Train | 2024-07-30 to 2025-08-05 | 744 | Fit models and preprocessing. |
+| Validation | 2025-08-06 to 2025-10-24 | 160 | Choose model/configuration by combined-site MAE. |
+| Test | 2025-10-25 to 2026-01-12 | 160 | Final held-out comparison. |
+
+Both stations appear for every included target date. The selected model is
+refit on train plus validation before test evaluation.
+
+## Model selection
+
+Linear Regression had the lowest combined validation MAE among the learned
+models (`0.980 kWh/m²/day`), so it is the production model. Random Forest was
+the best of the tree-ensemble candidates on validation MAE (`1.098
+kWh/m²/day`) and is retained as a separate model artifact for comparison.
+
+The test set is not used to select the model. Although Gradient Boosting has
+the lowest test MAE in this run, selecting it from the test results would
+invalidate the holdout evaluation.
+
+## Test results: combined sites
+
+| Model | MAE | RMSE | R² |
+| --- | ---: | ---: | ---: |
+| Persistence (previous day) | 1.243 | 1.605 | -0.145 |
+| Linear Regression (selected) | 1.136 | 1.395 | 0.135 |
+| Random Forest | 1.085 | 1.342 | 0.199 |
+| Gradient Boosting | 1.059 | 1.330 | 0.214 |
+| CatBoost | 1.078 | 1.327 | 0.217 |
+
+## Test results by station
+
+| Site | Model | MAE | RMSE | R² |
+| --- | --- | ---: | ---: | ---: |
+| Castlereagh | Persistence | 1.374 | 1.735 | -0.194 |
+| Castlereagh | Linear Regression | 1.213 | 1.482 | 0.129 |
+| Castlereagh | Random Forest | 1.139 | 1.429 | 0.190 |
+| Castlereagh | Gradient Boosting | 1.128 | 1.433 | 0.185 |
+| Castlereagh | CatBoost | 1.152 | 1.418 | 0.203 |
+| Ridiyagama | Persistence | 1.112 | 1.462 | -0.097 |
+| Ridiyagama | Linear Regression | 1.060 | 1.302 | 0.130 |
+| Ridiyagama | Random Forest | 1.031 | 1.249 | 0.200 |
+| Ridiyagama | Gradient Boosting | 0.989 | 1.218 | 0.239 |
+| Ridiyagama | CatBoost | 1.003 | 1.230 | 0.224 |
+
+## Interpretation and limitations
+
+- Every learned model improves on persistence by combined-site test MAE in this
+  run.
+- The selected Linear Regression model has positive but modest test R²; it
+  explains only a limited share of test-period variation.
+- Tree ensembles score better on the combined test set in this run, but their
+  validation MAEs were higher than Linear Regression. This is why the
+  validation-selected model remains Linear Regression.
+- The two sites differ in error levels; reporting only the combined score
+  would hide that difference.
+- The dataset covers two stations and a limited time span. Results do not
+  establish accuracy for all of Sri Lanka or future climate conditions.
+- Daily GHI is not electricity generation. System design and weather variables
+  are not modeled.
+
+The full per-split metrics and prediction-level values are in
+`daily_ghi_model_metrics.csv`, `daily_ghi_validation_predictions.csv`, and
+`daily_ghi_test_predictions.csv`.

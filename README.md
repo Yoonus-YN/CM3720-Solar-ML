@@ -28,6 +28,7 @@ py -m venv .venv-clean
 .\.venv-clean\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python src\repair_ridiyagama_csv.py
+python src\resolve_ridiyagama_duplicates.py
 python src\prepare_daily_ghi.py
 python src\train_daily_ghi_model.py
 python -m unittest discover -s tests -v
@@ -48,6 +49,21 @@ separately. Validation and test predictions are written to
 `reports/daily_ghi_validation_predictions.csv` and
 `reports/daily_ghi_test_predictions.csv`.
 
+The learned production model is selected by combined-site validation MAE.
+The best tree-ensemble model is also saved for comparison. Detailed stage
+descriptions, file roles, reproducibility steps, and viva preparation are in
+[the project workflow guide](docs/PROJECT_WORKFLOW.md) and
+[the presentation/viva guide](docs/PRESENTATION_AND_VIVA.md).
+The latest evaluation summary is available in
+[PROJECT_RESULTS.md](reports/PROJECT_RESULTS.md).
+
+## Exploratory analysis
+
+Open `notebooks/solar_ghi_eda.ipynb` in VS Code and select the project's
+`.venv-clean\Scripts\python.exe` as the notebook kernel. The EDA notebook is
+still being completed; do not cite its findings until the notebook has been
+run and its outputs reviewed.
+
 ## Run the prediction app
 
 After preparing the daily data and training the model, launch the Streamlit app
@@ -61,4 +77,6 @@ The app predicts next-day GHI for either station using 30 consecutive daily
 readings through the selected cutoff date. It uses the bundled daily dataset by
 default; an optional CSV upload must contain `date`, `site`, and
 `ghi_kwh_m2_day` columns. Only Castlereagh and Ridiyagama are supported because
-those are the sites used to train the model.
+those are the sites used to train the model. The app also shows the selected
+station's daily/monthly history and actual-versus-predicted values for the
+validation or test period.

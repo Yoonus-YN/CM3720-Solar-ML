@@ -1,0 +1,101 @@
+# Presentation outline and viva preparation
+
+## Suggested five-minute presentation
+
+### Slide 1 — Problem and objective (30 seconds)
+
+- Predict next-day daily GHI for Castlereagh and Ridiyagama.
+- Target: `kWh/m²/day`; task: regression.
+- State clearly that GHI is not electricity generation.
+
+### Slide 2 — Dataset and preparation (45 seconds)
+
+- Identify the World Bank / ENERGYDATA.INFO source and CC BY 4.0 attribution.
+- Explain the one-minute observations, repaired Ridiyagama CSV, duplicate
+  handling, negative-value clipping, and 95% daily-coverage rule.
+- Show the data-card period and counts.
+
+### Slide 3 — EDA and site differences (60 seconds)
+
+- Insert charts from the completed `notebooks/solar_ghi_eda.ipynb`.
+- Discuss the daily time series, monthly means, distributions, and missing
+  dates.
+- Do not claim findings until the notebook has been run and checked.
+
+### Slide 4 — Features and validation design (60 seconds)
+
+- Explain lag, rolling-mean, station, and seasonal features.
+- Show the chronological 70/15/15 split.
+- Explain that both stations remain grouped on each target date and test dates
+  are held out from model selection.
+
+### Slide 5 — Models and results (75 seconds)
+
+- Compare persistence, Linear Regression, Random Forest, Gradient Boosting,
+  and CatBoost.
+- Show MAE, RMSE, and R² for the validation-selected model and the alternatives.
+- Explain that the model is selected on validation MAE, not by searching for
+  the best test result.
+
+### Slide 6 — App, limitations, and conclusion (50 seconds)
+
+- Demonstrate station/date selection, next-day prediction, history charts, and
+  model metrics in Streamlit.
+- State limitations: two sites, limited duration, coverage filtering, and no
+  conversion from GHI to power output.
+- Give one justified next step, such as completing EDA or collecting a longer
+  ground-measurement record.
+
+## Questions to practise for the viva
+
+1. **What is GHI?**\
+   Global horizontal irradiance is solar radiation received on a horizontal
+   surface. This project integrates minute GHI samples to estimate daily
+   irradiation in `kWh/m²/day`.
+
+2. **Why is this regression?**\
+   The target is a continuous numerical quantity, not a category.
+
+3. **Why use a chronological split?**\
+   A forecast must be evaluated on later dates than those used for training;
+   random splitting could let future periods influence training.
+
+4. **How did you avoid leakage?**\
+   The features use only the preceding 30 valid daily readings and known
+   calendar information. A test ensures future GHI values do not change
+   forecast features.
+
+5. **What does MAE mean here?**\
+   It is the average absolute forecast error in `kWh/m²/day`; smaller values
+   indicate closer predictions.
+
+6. **Why report RMSE and R² too?**\
+   RMSE penalizes larger errors more strongly; R² describes variance explained
+   relative to a constant-mean prediction and can be negative.
+
+7. **Why include a persistence baseline?**\
+   It checks whether the models improve on simply predicting that tomorrow
+   will equal today's GHI.
+
+8. **Why can the two stations perform differently?**\
+   Their weather, location, measurement coverage, and time ranges differ; the
+   per-site metrics expose those differences.
+
+9. **Does a high GHI prediction mean high electricity production?**\
+   No. PV output also depends on panel orientation, efficiency, temperature,
+   shading, inverter losses, and system design.
+
+10. **What are the limitations?**\
+    Two stations and approximately two years of observations limit geographic
+    and long-term generalization. Days below the coverage threshold are
+    excluded.
+
+11. **How was the final model selected?**\
+    The lowest combined-site validation MAE among the learned candidates
+    determines the selected model. The test period is reserved for final
+    evaluation.
+
+12. **What is the next improvement?**\
+    Complete and verify the EDA, extend the ground-measurement history, and
+    only then assess whether weather forecasts or supplementary satellite
+    products improve an operational forecast.

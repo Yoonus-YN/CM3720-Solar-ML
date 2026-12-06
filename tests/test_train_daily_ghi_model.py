@@ -10,6 +10,7 @@ from src.train_daily_ghi_model import (
     chronological_train_validation_test,
     evaluate_site_scopes,
     retain_shared_site_dates,
+    select_best_model,
 )
 
 
@@ -138,6 +139,15 @@ class BuildSupervisedDataTests(unittest.TestCase):
         self.assertEqual(scopes["Combined"]["n_samples"], 4)
         self.assertAlmostEqual(scopes["Combined"]["mae"], 0.75)
         self.assertAlmostEqual(scopes["A"]["mae"], 0.5)
+
+    def test_selects_model_with_lowest_validation_mae(self):
+        scores = {
+            "Linear Regression": 0.98,
+            "Random Forest": 1.10,
+            "Gradient Boosting": 1.22,
+        }
+
+        self.assertEqual(select_best_model(scores), "Linear Regression")
 
     def test_forecast_features_ignore_values_after_cutoff(self):
         dates = pd.date_range("2025-01-01", periods=40, freq="D")
