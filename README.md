@@ -63,10 +63,12 @@ Open `notebooks/solar_ghi_eda.ipynb` in VS Code and select the project's
 `.venv-clean\Scripts\python.exe` as the notebook kernel. The notebook has been
 run and reviewed: it checks daily-data coverage and integrity, compares site
 distributions and seasonal patterns, and evaluates saved test predictions.
-Its findings and charts are recorded in the notebook; the main result is that
+It also compares daily GHI with aggregated raw weather measurements. Its
+findings and charts are recorded in the notebook; the main result is that
 Ridiyagama has higher mean daily GHI in this dataset, while the
 validation-selected Linear Regression model has modest held-out test R²
-(`0.135` combined).
+(`0.135` combined). Weather correlations are descriptive and the weather
+variables are not model inputs.
 
 ## Run the prediction app
 

@@ -33,6 +33,15 @@ for the validation-selected model. Linear Regression's test MAE is 1.213 at
 Castlereagh and 1.060 at Ridiyagama, with prediction-minus-actual mean errors
 of -0.095 and +0.193 kWh/m²/day, respectively.
 
+The notebook now also aggregates common raw weather measurements to daily
+means and verifies that the resulting GHI values match all 1,461 prepared
+site-days. Daily module temperatures have strong positive Spearman
+associations with GHI (0.834–0.896 across sites); relative humidity is
+negatively associated (-0.805 at Castlereagh and -0.641 at Ridiyagama).
+Pressure differs by site (0.385 and 0.007). These are unadjusted descriptive
+relationships over a short record, not causal conclusions. Weather variables
+are not included in the forecasting model.
+
 ## Model selection
 
 Linear Regression had the lowest combined validation MAE among the learned

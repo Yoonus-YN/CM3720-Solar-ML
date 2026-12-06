@@ -40,6 +40,8 @@ df = pd.read_csv(
     low_memory=False
 )
 
+original_rows = len(df)
+
 df["Timestamp"] = pd.to_datetime(
     df["Timestamp"],
     format="mixed",
@@ -160,10 +162,9 @@ print("\n" + "=" * 75)
 print("CLEANING RESULTS")
 print("=" * 75)
 
-print("Original measurement rows:", len(duplicate_rows) + len(df) - len(duplicate_rows))
+print("Original measurement rows:", original_rows)
 print("Rows after cleaning:", len(df))
-print("Rows removed:", len(duplicate_rows) + len(df) - len(duplicate_rows) - len(df))
-print("Rows after cleaning:", len(df))
+print("Rows removed:", original_rows - len(df))
 print("Remaining duplicate timestamps:", remaining_duplicates)
 
 print("First timestamp:", df["Timestamp"].iloc[0])

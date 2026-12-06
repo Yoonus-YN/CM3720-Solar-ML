@@ -90,8 +90,9 @@ calculating daily totals.
 `notebooks/solar_ghi_eda.ipynb` was executed with the `.venv-clean` Python 3.12
 kernel. It checks the derived daily file for required fields, missing values,
 duplicate site/date records, and coverage; plots station-level distributions,
-monthly trends, and month-of-year averages; and compares saved test metrics
-and prediction residuals by site. Markdown cells interpret each analysis.
+monthly trends, and month-of-year averages; compares raw daily weather
+measurements with GHI; and reviews saved test metrics and prediction residuals
+by site. Markdown cells interpret each analysis.
 
 The observed file has 1,461 site-days, no missing required values or duplicate
 site/date pairs, and minimum daily coverage of 0.999. Ridiyagama's mean daily
@@ -99,8 +100,11 @@ GHI is 5.416 kWh/m²/day versus 4.491 at Castlereagh. The month-of-year patterns
 differ between stations, but the record is only about 2.5 years, so these are
 descriptive rather than long-term seasonal estimates. Eleven low Ridiyagama
 values fall below its IQR lower fence; they are candidates for source-record
-review, not confirmed errors. See the notebook for charts and held-out model
-error analysis.
+review, not confirmed errors. Daily module temperature has a strong positive
+rank association with GHI, while relative humidity has a negative association
+at both stations. These correlations are descriptive, not causal, and weather
+variables are not currently model inputs. See the notebook for charts and
+held-out model error analysis.
 
 ### 6. Daily dataset and target engineering
 

@@ -17,15 +17,15 @@ validation,Ridiyagama,Linear Regression,0.9796551502476885,{},80,0.8670991938750
 test,Combined,Linear Regression,0.9796551502476885,{},160,1.136421152453742,1.3951051828893934,0.1346061186977534
 test,Castlereagh,Linear Regression,0.9796551502476885,{},80,1.212676692746561,1.4822539766441214,0.12885192135311363
 test,Ridiyagama,Linear Regression,0.9796551502476885,{},80,1.0601656121609229,1.3021367406583628,0.13007021262692753
-train,Combined,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",744,0.7752712613734994,0.9701480263978349,0.6656149291306175
+train,Combined,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",744,0.7752712613734993,0.9701480263978349,0.6656149291306175
 train,Castlereagh,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",372,0.7950139856694671,0.9871759855689507,0.6938023268116312
-train,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",372,0.7555285370775315,0.9528158057899747,0.5357867468047044
+train,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",372,0.7555285370775315,0.9528158057899748,0.5357867468047044
 validation,Combined,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",160,1.0984641922887912,1.3056037418934003,0.42646162556794576
-validation,Castlereagh,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.160192620469369,1.406727277149608,0.2561646736615849
-validation,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.0367357641082133,1.1959601286896429,-0.018428583168084156
-test,Combined,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",160,1.0850673801939217,1.3422704198153603,0.1989125001633968
+validation,Castlereagh,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.160192620469369,1.406727277149608,0.256164673661585
+validation,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.036735764108213,1.1959601286896426,-0.018428583168084156
+test,Combined,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",160,1.0850673801939217,1.3422704198153603,0.1989125001633969
 test,Castlereagh,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.1387886435333545,1.4294387229117094,0.18982689803385866
-test,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.0313461168544886,1.2490335052604273,0.1995776759078891
+test,Ridiyagama,Random Forest,1.0984641922887914,"{""max_depth"": 6, ""min_samples_leaf"": 2, ""n_estimators"": 250}",80,1.0313461168544886,1.2490335052604271,0.19957767590788922
 train,Combined,Gradient Boosting,1.2285651031752223,"{""learning_rate"": 0.05, ""max_depth"": 3, ""n_estimators"": 150}",744,0.7631613712996476,0.9627197387635494,0.6707160043272048
 train,Castlereagh,Gradient Boosting,1.2285651031752223,"{""learning_rate"": 0.05, ""max_depth"": 3, ""n_estimators"": 150}",372,0.7744273498927785,0.9735281808494292,0.7022102278928621
 train,Ridiyagama,Gradient Boosting,1.2285651031752223,"{""learning_rate"": 0.05, ""max_depth"": 3, ""n_estimators"": 150}",372,0.7518953927065167,0.9517885647043229,0.5367871539555771

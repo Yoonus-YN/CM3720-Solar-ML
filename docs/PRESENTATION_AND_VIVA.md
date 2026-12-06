@@ -20,7 +20,8 @@
 - Insert charts from the completed `notebooks/solar_ghi_eda.ipynb`.
 - Discuss the daily time series, monthly means, distributions, and missing
   dates.
-- Do not claim findings until the notebook has been run and checked.
+- Describe the strong positive module-temperature and negative relative-
+  humidity associations with daily GHI as descriptive, not causal.
 
 ### Slide 4 — Features and validation design (60 seconds)
 
@@ -42,9 +43,10 @@
 - Demonstrate station/date selection, next-day prediction, history charts, and
   model metrics in Streamlit.
 - State limitations: two sites, limited duration, coverage filtering, and no
-  conversion from GHI to power output.
-- Give one justified next step, such as completing EDA or collecting a longer
-  ground-measurement record.
+  conversion from GHI to power output. Weather was explored but is not used as
+  a model input.
+- Give one justified next step, such as collecting a longer ground-measurement
+  record and evaluating operational weather forecasts as additional features.
 
 ## Questions to practise for the viva
 
@@ -96,6 +98,6 @@
     evaluation.
 
 12. **What is the next improvement?**\
-    Complete and verify the EDA, extend the ground-measurement history, and
-    only then assess whether weather forecasts or supplementary satellite
-    products improve an operational forecast.
+    Extend the ground-measurement history and evaluate whether operational
+    weather forecasts improve performance, using chronological validation and
+    keeping the test set untouched.
