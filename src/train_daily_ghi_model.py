@@ -9,8 +9,16 @@ from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from src.forecast_features import (
+    FEATURE_COLUMNS,
+    NUMERIC_FEATURES,
+    build_forecast_features_from_window,
+    feature_values_from_window,
+)
 
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -20,26 +28,16 @@ REPORT_DIR = PROJECT_DIR / "reports"
 MODEL_FILE = MODEL_DIR / "daily_ghi_best_model.joblib"
 BEST_COMPLEX_MODEL_FILE = MODEL_DIR / "daily_ghi_best_complex.joblib"
 METRICS_FILE = REPORT_DIR / "daily_ghi_model_metrics.csv"
+ROLLING_CV_SCORES_FILE = REPORT_DIR / "daily_ghi_rolling_cv_scores.csv"
 VALIDATION_PREDICTIONS_FILE = REPORT_DIR / "daily_ghi_validation_predictions.csv"
 PREDICTIONS_FILE = REPORT_DIR / "daily_ghi_test_predictions.csv"
 METADATA_FILE = MODEL_DIR / "daily_ghi_model_metadata.json"
 
-NUMERIC_FEATURES = [
-    "ghi_lag_1",
-    "ghi_lag_2",
-    "ghi_lag_3",
-    "ghi_lag_7",
-    "ghi_lag_14",
-    "ghi_lag_30",
-    "ghi_rolling_mean_7d",
-    "ghi_rolling_mean_30d",
-    "target_doy_sin",
-    "target_doy_cos",
-]
-FEATURE_COLUMNS = ["site", *NUMERIC_FEATURES]
 TARGET_COLUMN = "target_ghi_kwh_m2_day"
 TRAIN_FRACTION = 0.70
 VALIDATION_END_FRACTION = 0.85
+ROLLING_CV_SPLITS = 3
+ROLLING_CV_VALIDATION_DATES = 60
 
 MODEL_CONFIGS = {
     "Linear Regression": [{}],
@@ -130,17 +128,11 @@ def _feature_values(
         return None
 
     target_date = origin_date + pd.Timedelta(days=1)
-    angle = 2 * np.pi * target_date.dayofyear / 365.25
-    features = {
-        "site": site,
-        "target_doy_sin": np.sin(angle),
-        "target_doy_cos": np.cos(angle),
-        "ghi_rolling_mean_7d": history.iloc[-7:].mean(),
-        "ghi_rolling_mean_30d": history.mean(),
-    }
-    for lag in (1, 2, 3, 7, 14, 30):
-        features[f"ghi_lag_{lag}"] = history.iloc[-lag]
-    return features
+    return feature_values_from_window(
+        history.to_numpy(dtype=float),
+        site,
+        target_date,
+    )
 
 
 def build_forecast_features(
@@ -272,6 +264,40 @@ def chronological_train_validation_test(
     return train, validation, test
 
 
+def rolling_origin_splits(
+    supervised: pd.DataFrame,
+    n_splits: int = ROLLING_CV_SPLITS,
+    validation_size_dates: int = ROLLING_CV_VALIDATION_DATES,
+) -> list[tuple[pd.DataFrame, pd.DataFrame]]:
+    dates = np.array(sorted(supervised["target_date"].unique()))
+    if n_splits < 2:
+        raise ValueError("Rolling validation requires at least two splits.")
+    if validation_size_dates < 1:
+        raise ValueError("Validation window must contain at least one date.")
+    if len(dates) <= n_splits * validation_size_dates:
+        raise ValueError(
+            "Not enough unique target dates for the requested rolling "
+            "validation windows."
+        )
+
+    splitter = TimeSeriesSplit(
+        n_splits=n_splits,
+        test_size=validation_size_dates,
+    )
+    folds = []
+    for training_indices, validation_indices in splitter.split(dates):
+        training_dates = dates[training_indices]
+        validation_dates = dates[validation_indices]
+        training_fold = supervised.loc[
+            supervised["target_date"].isin(training_dates)
+        ].copy()
+        validation_fold = supervised.loc[
+            supervised["target_date"].isin(validation_dates)
+        ].copy()
+        folds.append((training_fold, validation_fold))
+    return folds
+
+
 def retain_shared_site_dates(supervised: pd.DataFrame) -> pd.DataFrame:
     site_count = supervised["site"].nunique()
     sites_per_date = supervised.groupby("target_date")["site"].nunique()
@@ -299,6 +325,7 @@ def evaluate_site_scopes(
     model_name: str,
     parameters: dict,
     validation_mae: float | None = None,
+    rolling_cv_mae: float | None = None,
 ) -> list[dict[str, object]]:
     evaluation = data[["site", TARGET_COLUMN]].copy()
     evaluation["prediction"] = predictions
@@ -316,6 +343,7 @@ def evaluate_site_scopes(
                 "site_scope": site_scope,
                 "model": model_name,
                 "selection_validation_mae": validation_mae,
+                "selection_rolling_cv_mae": rolling_cv_mae,
                 "parameters": json.dumps(parameters, sort_keys=True),
                 "n_samples": len(scope_data),
                 **evaluate_regression(
@@ -358,6 +386,7 @@ def main() -> None:
     all_supervised = build_supervised_data(daily_data)
     supervised = retain_shared_site_dates(all_supervised)
     train, validation, test = chronological_train_validation_test(supervised)
+    rolling_folds = rolling_origin_splits(train)
     train_and_validation = pd.concat(
         [train, validation],
         ignore_index=True,
@@ -367,6 +396,8 @@ def main() -> None:
     validation_scores = {}
     selected_parameters = {}
     metric_rows = []
+    rolling_cv_rows = []
+    rolling_cv_scores = {}
     validation_predictions = None
     test_predictions = None
 
@@ -411,35 +442,119 @@ def main() -> None:
         persistence_test,
     ).rename(columns={"prediction": "persistence_prediction"})
 
-    for name, candidates in MODEL_CONFIGS.items():
-        best_validation_mae = float("inf")
-        best_parameters: dict | None = None
-        best_train_model = None
-        for parameters in candidates:
-            candidate_model = make_model(name, parameters)
-            candidate_model.fit(
-                train[FEATURE_COLUMNS],
-                train[TARGET_COLUMN],
+    weekly_persistence_predictions = {}
+    for split_name, split_data in (
+        ("train", train),
+        ("validation", validation),
+        ("test", test),
+    ):
+        weekly_predictions = split_data["ghi_lag_7"].to_numpy()
+        metric_rows.extend(
+            evaluate_site_scopes(
+                split_data,
+                weekly_predictions,
+                split_name,
+                "Persistence (7 days ago)",
+                {},
             )
-            validation_prediction = candidate_model.predict(
-                validation[FEATURE_COLUMNS]
-            )
-            score = float(
-                mean_absolute_error(
-                    validation[TARGET_COLUMN],
-                    validation_prediction,
-                )
-            )
-            if score < best_validation_mae:
-                best_validation_mae = score
-                best_parameters = parameters
-                best_train_model = candidate_model
+        )
+        weekly_persistence_predictions[split_name] = prediction_output(
+            split_data,
+            weekly_predictions,
+        ).rename(columns={"prediction": "weekly_persistence_prediction"})
 
-        if best_parameters is None or best_train_model is None:
+    validation_predictions = validation_predictions.merge(
+        weekly_persistence_predictions["validation"][
+            ["target_date", "site", "weekly_persistence_prediction"]
+        ],
+        on=["target_date", "site"],
+        how="left",
+        validate="one_to_one",
+    )
+    test_predictions = test_predictions.merge(
+        weekly_persistence_predictions["test"][
+            ["target_date", "site", "weekly_persistence_prediction"]
+        ],
+        on=["target_date", "site"],
+        how="left",
+        validate="one_to_one",
+    )
+
+    for name, candidates in MODEL_CONFIGS.items():
+        candidate_scores = []
+        for parameters in candidates:
+            fold_scores = []
+            candidate_fold_rows = []
+            for fold_number, (fold_train, fold_validation) in enumerate(
+                rolling_folds,
+                start=1,
+            ):
+                fold_model = make_model(name, parameters)
+                fold_model.fit(
+                    fold_train[FEATURE_COLUMNS],
+                    fold_train[TARGET_COLUMN],
+                )
+                fold_prediction = fold_model.predict(
+                    fold_validation[FEATURE_COLUMNS]
+                )
+                fold_metrics = evaluate_regression(
+                    fold_validation[TARGET_COLUMN].to_numpy(),
+                    fold_prediction,
+                )
+                fold_scores.append(fold_metrics["mae"])
+                candidate_fold_rows.append(
+                    {
+                        "model": name,
+                        "parameters": json.dumps(parameters, sort_keys=True),
+                        "fold": fold_number,
+                        "first_training_target_date": str(
+                            fold_train["target_date"].min().date()
+                        ),
+                        "last_training_target_date": str(
+                            fold_train["target_date"].max().date()
+                        ),
+                        "first_validation_target_date": str(
+                            fold_validation["target_date"].min().date()
+                        ),
+                        "last_validation_target_date": str(
+                            fold_validation["target_date"].max().date()
+                        ),
+                        "training_site_days": len(fold_train),
+                        "validation_site_days": len(fold_validation),
+                        **fold_metrics,
+                    }
+                )
+
+            mean_cv_mae = float(np.mean(fold_scores))
+            std_cv_mae = float(np.std(fold_scores, ddof=1))
+            for row in candidate_fold_rows:
+                row["mean_cv_mae"] = mean_cv_mae
+                row["std_cv_mae"] = std_cv_mae
+            rolling_cv_rows.extend(candidate_fold_rows)
+            candidate_scores.append((mean_cv_mae, parameters))
+
+        if not candidate_scores:
             raise ValueError(f"No parameter candidates configured for {name}.")
+
+        best_cv_mae, best_parameters = min(
+            candidate_scores,
+            key=lambda result: result[0],
+        )
+        best_train_model = make_model(name, best_parameters)
+        best_train_model.fit(
+            train[FEATURE_COLUMNS],
+            train[TARGET_COLUMN],
+        )
+        best_validation_mae = float(
+            mean_absolute_error(
+                validation[TARGET_COLUMN],
+                best_train_model.predict(validation[FEATURE_COLUMNS]),
+            )
+        )
 
         validation_scores[name] = best_validation_mae
         selected_parameters[name] = best_parameters
+        rolling_cv_scores[name] = best_cv_mae
 
         train_prediction = best_train_model.predict(train[FEATURE_COLUMNS])
         validation_prediction = best_train_model.predict(
@@ -453,6 +568,7 @@ def main() -> None:
                 name,
                 best_parameters,
                 best_validation_mae,
+                best_cv_mae,
             )
         )
         metric_rows.extend(
@@ -463,6 +579,7 @@ def main() -> None:
                 name,
                 best_parameters,
                 best_validation_mae,
+                best_cv_mae,
             )
         )
         validation_model_predictions = prediction_output(
@@ -497,6 +614,7 @@ def main() -> None:
                 name,
                 best_parameters,
                 best_validation_mae,
+                best_cv_mae,
             )
         )
         test_model_predictions = prediction_output(test, test_prediction)
@@ -528,6 +646,10 @@ def main() -> None:
         BEST_COMPLEX_MODEL_FILE,
     )
     pd.DataFrame(metric_rows).to_csv(METRICS_FILE, index=False)
+    pd.DataFrame(rolling_cv_rows).to_csv(
+        ROLLING_CV_SCORES_FILE,
+        index=False,
+    )
     validation_predictions.to_csv(
         VALIDATION_PREDICTIONS_FILE,
         index=False,
@@ -553,13 +675,45 @@ def main() -> None:
             ),
         }
 
+    rolling_cv_fold_ranges = [
+        {
+            "fold": fold_number,
+            "first_training_target_date": str(
+                fold_train["target_date"].min().date()
+            ),
+            "last_training_target_date": str(
+                fold_train["target_date"].max().date()
+            ),
+            "first_validation_target_date": str(
+                fold_validation["target_date"].min().date()
+            ),
+            "last_validation_target_date": str(
+                fold_validation["target_date"].max().date()
+            ),
+        }
+        for fold_number, (fold_train, fold_validation) in enumerate(
+            rolling_folds,
+            start=1,
+        )
+    ]
     metadata = {
         "selected_model": best_model_name,
         "selected_parameters": selected_parameters[best_model_name],
-        "selection_metric": "combined-site validation MAE",
+        "selection_metric": (
+            "lowest combined-site validation MAE after rolling-CV "
+            "hyperparameter selection"
+        ),
         "selection_validation_mae": validation_scores[best_model_name],
+        "selection_rolling_cv_mae": rolling_cv_scores[best_model_name],
         "best_complex_model": best_complex_name,
         "best_complex_validation_mae": validation_scores[best_complex_name],
+        "rolling_cv": {
+            "method": "expanding-window TimeSeriesSplit",
+            "n_splits": ROLLING_CV_SPLITS,
+            "validation_size_target_dates": ROLLING_CV_VALIDATION_DATES,
+            "hyperparameters_selected_by": "mean fold MAE",
+            "fold_ranges": rolling_cv_fold_ranges,
+        },
         "target": "Daily GHI for target_date in kWh/m^2/day",
         "forecast_horizon_days": 1,
         "evaluation_scope": (
@@ -586,6 +740,23 @@ def main() -> None:
         "Best ensemble model by combined-site validation MAE: "
         f"{best_complex_name} ({validation_scores[best_complex_name]:.3f})"
     )
+    print("Hyperparameters selected by rolling-CV mean MAE:")
+    print(
+        pd.DataFrame(
+            [
+                {
+                    "model": name,
+                    "rolling_cv_mae": rolling_cv_scores[name],
+                    "validation_mae": validation_scores[name],
+                    "parameters": json.dumps(
+                        selected_parameters[name],
+                        sort_keys=True,
+                    ),
+                }
+                for name in MODEL_CONFIGS
+            ]
+        ).to_string(index=False)
+    )
     print(
         pd.DataFrame(metric_rows)
         .query("split == 'test'")
@@ -594,6 +765,7 @@ def main() -> None:
     print(f"Saved model: {MODEL_FILE}")
     print(f"Saved best ensemble model: {BEST_COMPLEX_MODEL_FILE}")
     print(f"Saved metrics: {METRICS_FILE}")
+    print(f"Saved rolling-CV scores: {ROLLING_CV_SCORES_FILE}")
     print(f"Saved validation predictions: {VALIDATION_PREDICTIONS_FILE}")
     print(f"Saved test predictions: {PREDICTIONS_FILE}")
 

@@ -6,10 +6,12 @@ from src.train_daily_ghi_model import (
     FEATURE_COLUMNS,
     TARGET_COLUMN,
     build_forecast_features,
+    build_forecast_features_from_window,
     build_supervised_data,
     chronological_train_validation_test,
     evaluate_site_scopes,
     retain_shared_site_dates,
+    rolling_origin_splits,
     select_best_model,
 )
 
@@ -118,6 +120,67 @@ class BuildSupervisedDataTests(unittest.TestCase):
                 (split.groupby("target_date")["site"].nunique() == 2).all()
             )
 
+    def test_rolling_origin_folds_expand_and_keep_sites_together(self):
+        dates = pd.date_range("2024-01-01", periods=100, freq="D")
+        daily_data = pd.concat(
+            [
+                pd.DataFrame(
+                    {
+                        "date": dates,
+                        "site": site,
+                        "ghi_kwh_m2_day": range(1, 101),
+                    }
+                )
+                for site in ("A", "B")
+            ],
+            ignore_index=True,
+        )
+        supervised = retain_shared_site_dates(build_supervised_data(daily_data))
+
+        folds = rolling_origin_splits(
+            supervised,
+            n_splits=3,
+            validation_size_dates=10,
+        )
+
+        self.assertEqual(len(folds), 3)
+        previous_training_size = 0
+        for fold_train, fold_validation in folds:
+            self.assertLess(
+                fold_train["target_date"].max(),
+                fold_validation["target_date"].min(),
+            )
+            self.assertGreater(len(fold_train), previous_training_size)
+            self.assertEqual(
+                fold_validation["target_date"].nunique(),
+                10,
+            )
+            self.assertTrue(
+                (
+                    fold_validation.groupby("target_date")["site"].nunique()
+                    == 2
+                ).all()
+            )
+            previous_training_size = len(fold_train)
+
+    def test_rolling_origin_rejects_too_few_dates(self):
+        dates = pd.date_range("2024-01-01", periods=40, freq="D")
+        daily_data = pd.DataFrame(
+            {
+                "date": dates,
+                "site": "A",
+                "ghi_kwh_m2_day": range(1, 41),
+            }
+        )
+        supervised = build_supervised_data(daily_data)
+
+        with self.assertRaisesRegex(ValueError, "Not enough unique target dates"):
+            rolling_origin_splits(
+                supervised,
+                n_splits=3,
+                validation_size_dates=5,
+            )
+
     def test_metrics_include_each_site_and_combined_scope(self):
         data = pd.DataFrame(
             {
@@ -176,6 +239,29 @@ class BuildSupervisedDataTests(unittest.TestCase):
         )
 
         pd.testing.assert_frame_equal(original_features, changed_features)
+
+    def test_window_forecast_features_match_daily_history_features(self):
+        dates = pd.date_range("2025-01-01", periods=30, freq="D")
+        daily_data = pd.DataFrame(
+            {
+                "date": dates,
+                "site": "Test",
+                "ghi_kwh_m2_day": range(1, 31),
+            }
+        )
+
+        history_features = build_forecast_features(
+            daily_data,
+            "Test",
+            dates[-1],
+        )
+        window_features = build_forecast_features_from_window(
+            daily_data["ghi_kwh_m2_day"].to_numpy(),
+            "Test",
+            dates[-1] + pd.Timedelta(days=1),
+        )
+
+        pd.testing.assert_frame_equal(history_features, window_features)
 
 
 if __name__ == "__main__":

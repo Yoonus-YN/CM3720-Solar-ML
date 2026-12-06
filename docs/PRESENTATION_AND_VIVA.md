@@ -27,13 +27,14 @@
 
 - Explain lag, rolling-mean, station, and seasonal features.
 - Show the chronological 70/15/15 split.
-- Explain that both stations remain grouped on each target date and test dates
-  are held out from model selection.
+- Explain the three expanding-window tuning folds inside the training period,
+  that both stations remain grouped on each target date, and that the separate
+  validation period selects the model family while test dates remain held out.
 
 ### Slide 5 — Models and results (75 seconds)
 
-- Compare persistence, Linear Regression, Random Forest, Gradient Boosting,
-  and CatBoost.
+- Compare previous-day and 7-day persistence with Linear Regression, Random
+  Forest, Gradient Boosting, and CatBoost.
 - Show MAE, RMSE, and R² for the validation-selected model and the alternatives.
 - Explain that the model is selected on validation MAE, not by searching for
   the best test result.
@@ -75,9 +76,11 @@
    RMSE penalizes larger errors more strongly; R² describes variance explained
    relative to a constant-mean prediction and can be negative.
 
-7. **Why include a persistence baseline?**\
-   It checks whether the models improve on simply predicting that tomorrow
-   will equal today's GHI.
+7. **Why include persistence baselines?**\
+   Previous-day and 7-day persistence check whether a learned model improves
+   on simple forecasts using only recent history. In this test period,
+   previous-day persistence had combined MAE 1.243, while the 7-day baseline
+   was worse at 1.808 `kWh/m²/day`.
 
 8. **Why can the two stations perform differently?**\
    Their weather, location, measurement coverage, and time ranges differ; the
@@ -92,10 +95,11 @@
     and long-term generalization. Days below the coverage threshold are
     excluded.
 
-11. **How was the final model selected?**\
-    The lowest combined-site validation MAE among the learned candidates
-    determines the selected model. The test period is reserved for final
-    evaluation.
+11. **How were parameters and the final model selected?**\
+    Candidate hyperparameters were compared by mean MAE over three
+    expanding-window folds inside the training period. The learned model family
+    with the lowest combined-site MAE on the separate chronological validation
+    period was selected. The test period is reserved for final evaluation.
 
 12. **What is the next improvement?**\
     Extend the ground-measurement history and evaluate whether operational

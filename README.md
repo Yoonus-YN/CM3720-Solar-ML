@@ -42,12 +42,18 @@ dataset's columns and limitations.
 
 The training script creates chronological train (70%), validation (15%), and
 test (15%) periods by target date, keeping both stations together on every
-included date. It selects model parameters using validation MAE, then refits
-each model on train plus validation before its final test evaluation. The
-metrics report includes MAE, RMSE, and R² for the combined sites and each site
-separately. Validation and test predictions are written to
-`reports/daily_ghi_validation_predictions.csv` and
-`reports/daily_ghi_test_predictions.csv`.
+included date. It selects learned-model hyperparameters using three
+expanding-window folds within the training period, then selects the model
+family using validation MAE. The final test period is not used for either
+decision. Each selected candidate is refit on train plus validation before
+final test evaluation. The metrics report includes MAE, RMSE, and R² for the
+combined sites and each site separately. Validation and test predictions are
+written to `reports/daily_ghi_validation_predictions.csv` and
+`reports/daily_ghi_test_predictions.csv`; candidate fold scores are saved to
+`reports/daily_ghi_rolling_cv_scores.csv`.
+
+The evaluation compares previous-day and 7-day persistence baselines with
+Linear Regression, Random Forest, Gradient Boosting, and CatBoost.
 
 The learned production model is selected by combined-site validation MAE.
 The best tree-ensemble model is also saved for comparison. Detailed stage
@@ -79,10 +85,22 @@ from the repository root:
 streamlit run app.py
 ```
 
-The app predicts next-day GHI for either station using 30 consecutive daily
-readings through the selected cutoff date. It uses the bundled daily dataset by
-default; an optional CSV upload must contain `date`, `site`, and
-`ghi_kwh_m2_day` columns. Only Castlereagh and Ridiyagama are supported because
-those are the sites used to train the model. The app also shows the selected
-station's daily/monthly history and actual-versus-predicted values for the
-validation or test period.
+The dashboard supports historical chart windows of 1 month, 6 months, 1 year,
+and 5 years, plus all available history. It can generate next-day, 1-month,
+6-month, 1-year, and 5-year projections from 30 consecutive daily readings.
+Forecasts beyond one day are experimental recursive projections: predicted
+values become later model inputs, no weather forecast is supplied, and the
+model has not been validated at those horizons. No calibrated long-range
+uncertainty interval is provided.
+
+The app uses the bundled daily dataset by default. To refresh the forecast
+origin, upload a prepared daily CSV containing `date`, `site`, and
+`ghi_kwh_m2_day`. Uploading a file refreshes the app's input for that session;
+it does not connect to a live sensor or weather service. Only Castlereagh and
+Ridiyagama are supported because those are the sites used to train the model.
+If the latest observation is stale, the app labels generated output as a
+historical replay and shows the station's held-out one-day test MAE alongside
+the result. This MAE is a past average error, not a confidence interval or a
+guarantee for an individual prediction. The dashboard also shows data
+freshness, historical trends, model metrics, and actual-versus-predicted values
+for the validation and test periods.

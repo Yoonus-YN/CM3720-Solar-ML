@@ -130,12 +130,14 @@ is missing, that example is omitted rather than filling it with future data.
 ### 8. Chronological train, validation, and test preparation
 
 The shared target dates are sorted and split in time order into 70% training,
-15% validation, and 15% test. Both sites stay together on a target date. The
-validation set chooses the model configuration. Each final candidate is then
-refit on train plus validation, and test is used for final, held-out
-measurement only.
+15% validation, and 15% test. Both sites stay together on a target date.
+Three expanding-window folds are created within the training period for
+hyperparameter selection; each fold validates on 60 successive target dates
+with the two sites kept together. The separate validation period chooses the
+model family. Each final candidate is then refit on train plus validation, and
+test is used for final, held-out measurement only.
 
-The previous-day GHI value is included as a persistence baseline.
+Previous-day and 7-day GHI values are included as persistence baselines.
 
 ### 9. Machine-learning model development
 
@@ -145,16 +147,19 @@ so fitted preprocessing is learned only from the training portion of a split.
 
 ### 10. Tuning and evaluation
 
-The current script evaluates a small, explicit parameter candidate set on the
-validation period. The selected model is the learned model with the lowest
-combined-site validation MAE; the best tree-ensemble model is also saved for
-comparison. This fixed search is reproducible and laptop-friendly; Optuna is
-not currently used.
+The current script evaluates a small, explicit parameter candidate set with
+three-fold expanding-window cross-validation on the training period. For each
+candidate, it records fold MAE and selects that model family's parameters by
+mean fold MAE. The independent chronological validation period then selects
+the learned model family by combined-site MAE; the best tree-ensemble model is
+also saved for comparison. This fixed search is reproducible and
+laptop-friendly; Optuna is not currently used.
 
 MAE, RMSE, and R² are reported for train, validation, and test, separately for
 each site and combined. Do not select a model by its test score. Prediction
 tables are saved in `reports/daily_ghi_validation_predictions.csv` and
-`reports/daily_ghi_test_predictions.csv`.
+`reports/daily_ghi_test_predictions.csv`. Fold-level tuning results are saved
+in `reports/daily_ghi_rolling_cv_scores.csv`.
 
 ### 11. Streamlit application
 
@@ -164,12 +169,17 @@ Run:
 streamlit run app.py
 ```
 
-The application lets the user choose a station and a cutoff date, then
-forecasts the following day from the previous 30 consecutive daily readings.
-It also displays the selected station's daily and monthly historical trend,
-validation/test metric comparisons, and actual-versus-predicted values. An
-optional uploaded daily CSV must include `date`, `site`, and
-`ghi_kwh_m2_day`.
+The dashboard lets the user choose a station, forecast origin, forecast
+horizon, and historical chart window. Historical windows include 1 month,
+6 months, 1 year, and 5 years (or all available data). Forecast choices are
+next day, 1 month, 6 months, 1 year, and 5 years; horizons beyond one day are
+recursive projections that feed predicted values back into model inputs.
+They are experimental, have no calibrated long-range uncertainty intervals,
+and are not weather forecasts. The dashboard displays data freshness,
+historical trends, validation/test metrics, and actual-versus-predicted
+values. An optional updated daily CSV must include `date`, `site`, and
+`ghi_kwh_m2_day`. Uploading a CSV refreshes the data for that app session; it
+does not provide an automatic connection to a station sensor or weather API.
 
 ### 12. Testing, documentation, and submission
 
@@ -187,12 +197,17 @@ by the lecturer.
 
 ## Current model result to explain
 
-The model is chosen using validation data only. On the recorded run, Linear
-Regression had the lowest combined validation MAE (about `0.980
-kWh/m²/day`), while Random Forest was the best of the three tree-ensemble
-candidates. Their held-out test results are recorded in
-`reports/daily_ghi_model_metrics.csv`. Test results should be reported as
-final evaluation, not used to retune the model.
+Hyperparameters were selected using the training-period rolling folds. The
+selected candidate configurations had mean CV MAEs of `1.181` for Linear
+Regression, `1.112` for Random Forest, `1.113` for Gradient Boosting, and
+`1.078 kWh/m²/day` for CatBoost. Linear Regression then had the lowest
+combined validation MAE (`0.980`) and was selected as the production model;
+Random Forest was the best tree-ensemble candidate on validation (`1.110`).
+On the held-out test set, the previous-day and 7-day persistence baselines
+achieved combined MAEs of `1.243` and `1.808`, respectively. The learned
+models' final scores are recorded in `reports/daily_ghi_model_metrics.csv`.
+Report test results as final evaluation; do not use them to retune or select
+the model.
 
 ## Important limitations
 

@@ -1,10 +1,40 @@
 {
   "selected_model": "Linear Regression",
   "selected_parameters": {},
-  "selection_metric": "combined-site validation MAE",
+  "selection_metric": "lowest combined-site validation MAE after rolling-CV hyperparameter selection",
   "selection_validation_mae": 0.9796551502476885,
+  "selection_rolling_cv_mae": 1.1812468274101344,
   "best_complex_model": "Random Forest",
-  "best_complex_validation_mae": 1.0984641922887914,
+  "best_complex_validation_mae": 1.110123293494038,
+  "rolling_cv": {
+    "method": "expanding-window TimeSeriesSplit",
+    "n_splits": 3,
+    "validation_size_target_dates": 60,
+    "hyperparameters_selected_by": "mean fold MAE",
+    "fold_ranges": [
+      {
+        "fold": 1,
+        "first_training_target_date": "2024-07-30",
+        "last_training_target_date": "2025-02-06",
+        "first_validation_target_date": "2025-02-07",
+        "last_validation_target_date": "2025-04-07"
+      },
+      {
+        "fold": 2,
+        "first_training_target_date": "2024-07-30",
+        "last_training_target_date": "2025-04-07",
+        "first_validation_target_date": "2025-04-08",
+        "last_validation_target_date": "2025-06-06"
+      },
+      {
+        "fold": 3,
+        "first_training_target_date": "2024-07-30",
+        "last_training_target_date": "2025-06-06",
+        "first_validation_target_date": "2025-06-07",
+        "last_validation_target_date": "2025-08-05"
+      }
+    ]
+  },
   "target": "Daily GHI for target_date in kWh/m^2/day",
   "forecast_horizon_days": 1,
   "evaluation_scope": "Combined-site and per-site metrics on shared target dates",
