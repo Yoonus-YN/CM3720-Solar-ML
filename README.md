@@ -14,6 +14,11 @@ The source dataset is licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Include the
 publisher attribution and dataset citation when redistributing data.
 
+The processed [daily GHI dataset](https://raw.githubusercontent.com/Yoonus-YN/CM3720-Solar-ML/main/data/processed/daily_ghi.csv)
+contains 1,461 site-days across Castlereagh and Ridiyagama for
+2024-01-13 to 2026-06-29. See the [data card](data/DATA_CARD.md) for the
+confirmed schema, source attribution, processing steps, and limitations.
+
 ## Prepare and train
 
 Place the source files in the paths used by the scripts:
@@ -82,8 +87,30 @@ After preparing the daily data and training the model, launch the Streamlit app
 from the repository root:
 
 ```powershell
-streamlit run app.py
+& .\.venv-clean\Scripts\Activate.ps1
+& .\.venv-clean\Scripts\python.exe -m streamlit run app.py
 ```
+
+The application opens locally, normally at `http://localhost:8501`.
+
+### Stage 24 dashboard
+
+The Streamlit dashboard contains six sections:
+
+- Home: project scope, source attribution, station coverage, and current limits.
+- Historical Data Analysis: filtered daily, monthly, annual, distribution,
+  and historical-table views.
+- Model Performance: validation, final test, fixed-origin multi-horizon
+  backtesting, and skipped combinations.
+- Forecast Dashboard: existing next-day, 30-day, 183-day, 365-day CatBoost
+  outputs and the separate five-year monthly-average exploratory projection.
+- Station Comparison: historical averages, monthly patterns, and forecast
+  summaries for Castlereagh and Ridiyagama.
+- About and Methodology: source, processing, features, model selection,
+  backtesting, and limitations.
+
+The five-year section always shows:
+**EXPLORATORY PROJECTION – NOT A VALIDATED FORECAST**
 
 The dashboard supports historical chart windows of 1 month, 6 months, 1 year,
 and 5 years, plus all available history. Forecast horizons are next day,
@@ -92,6 +119,23 @@ Forecasts beyond one day are experimental recursive projections: predicted
 values become later model inputs, no weather forecast is supplied, and the
 model has not been validated at those horizons. No calibrated long-range
 uncertainty interval is provided.
+
+## Leakage-free multi-horizon backtesting
+
+Run the fixed-origin historical backtest with:
+
+```powershell
+python src\backtest_multi_horizon.py
+python -m unittest tests.test_backtest_multi_horizon -v
+```
+
+The backtest uses forecast origins of 2025-01-12, 2025-04-12, 2025-07-12,
+and 2025-10-12, with horizons of 1, 30, 183, and 365 days. A new CatBoost
+model is trained at each origin using only feature-ready observations available
+on or before that origin. Recursive forecasts use only actual historical GHI
+plus previous predictions. Future actual GHI is used only after the predictions
+are complete for metric calculation. The outputs and report are saved under
+`reports/backtesting/`, and comparison charts under `reports/figures/`.
 
 The app uses the bundled daily dataset by default. To refresh the forecast
 origin, upload a prepared daily CSV containing `date`, `site`, and

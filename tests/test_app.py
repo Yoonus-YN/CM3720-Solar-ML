@@ -9,89 +9,97 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 class SolarAppTests(unittest.TestCase):
-    def test_app_renders_analysis_and_forecast(self):
+    def test_app_renders_navigation_and_forecast(self):
         app = AppTest.from_file(str(PROJECT_DIR / "app.py")).run(
             timeout=30
         )
 
         self.assertEqual(len(app.exception), 0)
         self.assertIn(
+            "Navigation",
+            [item.label for item in app.radio],
+        )
+        self.assertIn(
+            "Forecast Dashboard",
+            app.radio[0].options,
+        )
+
+        app.radio[0].set_value("Forecast Dashboard").run(timeout=30)
+        self.assertIn(
             "Measurement station",
             [item.label for item in app.selectbox],
         )
         self.assertIn(
-            "Future forecast horizon",
+            "Forecast horizon",
             [item.label for item in app.selectbox],
         )
-        self.assertIn(
-            "Historical chart window",
-            [item.label for item in app.selectbox],
+        horizon = next(
+            item for item in app.selectbox if item.label == "Forecast horizon"
         )
-        metadata = json.loads(
-            (PROJECT_DIR / "models" / "daily_ghi_model_metadata.json")
-            .read_text(encoding="utf-8")
-        )
-        self.assertTrue(
-            any(
-                "Production model:" in item.value
-                and metadata["selected_model"] in item.value
-                for item in app.caption)
-        )
-
-        app.button[0].click().run(timeout=30)
-
+        horizon.select("Five-year exploratory projection").run(timeout=30)
         self.assertEqual(len(app.exception), 0)
         self.assertTrue(
             any(
-                item.label == "Mean GHI"
-                for item in app.metric
-            )
-        )
-        self.assertTrue(any(item.label == "Final-day GHI" for item in app.metric))
-        self.assertTrue(
-            any("Historical replay only" in item.value for item in app.warning)
-        )
-        self.assertTrue(
-            any(
-                "held-out test MAE for Castlereagh" in item.value
-                for item in app.caption
+                "EXPLORATORY PROJECTION – NOT A VALIDATED FORECAST" in item.value
+                for item in app.error
             )
         )
 
-        horizon_selectbox = next(
-            item
-            for item in app.selectbox
-            if item.label == "Future forecast horizon"
+    def test_all_dashboard_pages_render(self):
+        app = AppTest.from_file(str(PROJECT_DIR / "app.py")).run(
+            timeout=30
         )
-        self.assertEqual(
-            horizon_selectbox.options,
-            ["Next day", "1 month", "6 months", "1 year"],
-        )
-        horizon_selectbox.select("1 month").run(timeout=30)
-        app.button[0].click().run(timeout=30)
         self.assertEqual(len(app.exception), 0)
-        self.assertTrue(
-            any(
-                "Experimental recursive projection" in item.value
-                for item in app.warning
-            )
-        )
 
-        station_selectbox = next(
-            item
-            for item in app.selectbox
+        navigation = app.radio[0]
+        for page in [
+            "Home",
+            "Historical Data Analysis",
+            "Model Performance",
+            "Forecast Dashboard",
+            "Station Comparison",
+            "About and Methodology",
+        ]:
+            navigation.set_value(page).run(timeout=30)
+            self.assertEqual(
+                len(app.exception),
+                0,
+                f"Exceptions found while rendering {page}",
+            )
+
+    def test_all_forecast_horizons_and_stations_render(self):
+        app = AppTest.from_file(str(PROJECT_DIR / "app.py")).run(
+            timeout=30
+        )
+        app.radio[0].set_value("Forecast Dashboard").run(timeout=30)
+
+        station = next(
+            item for item in app.selectbox
             if item.label == "Measurement station"
         )
-        station_selectbox.select("Ridiyagama").run(timeout=30)
-        app.button[0].click().run(timeout=30)
-
-        self.assertEqual(len(app.exception), 0)
-        self.assertTrue(
-            any(
-                item.label == "Mean GHI"
-                for item in app.metric
-            )
+        horizon = next(
+            item for item in app.selectbox
+            if item.label == "Forecast horizon"
         )
+
+        for station_name in ["Castlereagh", "Ridiyagama"]:
+            station.set_value(station_name).run(timeout=30)
+            for horizon_name in [
+                "Next day",
+                "30 days",
+                "183 days",
+                "365 days",
+                "Five-year exploratory projection",
+            ]:
+                horizon.set_value(horizon_name).run(timeout=30)
+                self.assertEqual(len(app.exception), 0)
+                if horizon_name == "Five-year exploratory projection":
+                    self.assertTrue(
+                        any(
+                            "NOT A VALIDATED FORECAST" in item.value
+                            for item in app.error
+                        )
+                    )
 
 
 if __name__ == "__main__":

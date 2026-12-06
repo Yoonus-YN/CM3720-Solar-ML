@@ -1,681 +1,545 @@
-import json
 from pathlib import Path
 
-import joblib
-import numpy as np
 import pandas as pd
+import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.forecasting import recursive_daily_forecast
+from src.dashboard_data import (
+    STATIONS,
+    TARGET_COLUMN,
+    load_daily_data,
+    load_csv,
+    select_station_forecast,
+)
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
-MODEL_FILE = PROJECT_DIR / "models" / "daily_ghi_best_model.joblib"
-MODEL_METADATA_FILE = PROJECT_DIR / "models" / "daily_ghi_model_metadata.json"
-DAILY_DATA_FILE = PROJECT_DIR / "data" / "processed" / "daily_ghi.csv"
-METRICS_FILE = PROJECT_DIR / "reports" / "daily_ghi_model_metrics.csv"
-VALIDATION_PREDICTIONS_FILE = (
-    PROJECT_DIR / "reports" / "daily_ghi_validation_predictions.csv"
-)
-TEST_PREDICTIONS_FILE = PROJECT_DIR / "reports" / "daily_ghi_test_predictions.csv"
-TRAINED_SITES = ("Castlereagh", "Ridiyagama")
-TARGET_COLUMN = "ghi_kwh_m2_day"
-FORECAST_COLUMN = "predicted_ghi_kwh_m2_day"
-HISTORY_WINDOWS = {
-    "1 month": pd.DateOffset(months=1),
-    "6 months": pd.DateOffset(months=6),
-    "1 year": pd.DateOffset(years=1),
-    "5 years": pd.DateOffset(years=5),
-    "All available": None,
-}
-FORECAST_HORIZONS = {
-    "Next day": pd.DateOffset(days=1),
-    "1 month": pd.DateOffset(months=1),
-    "6 months": pd.DateOffset(months=6),
-    "1 year": pd.DateOffset(years=1),
-}
 
 st.set_page_config(
     page_title="Sri Lanka Solar Intelligence",
-    page_icon="☀️",
+    page_icon="sun",
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
 st.markdown(
     """
     <style>
-    .stApp {
-        background: linear-gradient(180deg, #f3f8fc 0%, #ffffff 24rem);
-    }
-    .block-container {
-        max-width: 1440px;
-        padding-top: 2rem;
-        padding-bottom: 3rem;
-    }
+    .stApp { background: linear-gradient(180deg,#f4f8fb 0%,#ffffff 22rem); }
+    .block-container { max-width: 1440px; padding-top: 1.5rem; }
     [data-testid="stMetric"] {
-        background: #ffffff;
-        border: 1px solid #e4ebf2;
-        border-radius: 14px;
-        padding: 1rem 1.1rem;
-        box-shadow: 0 3px 14px rgba(27, 55, 82, 0.05);
+        background: white; border: 1px solid #dfe8ef;
+        border-radius: 12px; padding: 1rem;
+        box-shadow: 0 2px 12px rgba(38,70,83,.06);
     }
-    [data-testid="stSidebar"] {
-        background: #f7fafc;
-        border-right: 1px solid #e4ebf2;
-    }
-    h1, h2, h3 {
-        letter-spacing: -0.02em;
-    }
+    [data-testid="stSidebar"] { background:#f7fafc; }
+    h1,h2,h3 { letter-spacing:-.02em; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-if not MODEL_FILE.exists() or not MODEL_METADATA_FILE.exists():
-    st.error(
-        "The trained model is missing. Run "
-        "`python src\\train_daily_ghi_model.py` first."
-    )
-    st.stop()
 
-
-@st.cache_resource
-def load_model():
-    return joblib.load(MODEL_FILE)
+@st.cache_data
+def load_history():
+    return load_daily_data(PROJECT_DIR)
 
 
 @st.cache_data
-def load_default_history():
-    return pd.read_csv(DAILY_DATA_FILE)
-
-
-model = load_model()
-metadata = json.loads(MODEL_METADATA_FILE.read_text(encoding="utf-8"))
-selected_model_name = metadata["selected_model"]
-
-st.title("☀️ Sri Lanka Solar Intelligence")
-st.markdown(
-    "### Daily solar-radiation insights and forecast scenarios"
-)
-st.caption(
-    f"Production model: **{selected_model_name}** · "
-    "Selected using chronological validation, not test results."
-)
-
-with st.sidebar:
-    st.header("Forecast controls")
-    history_file = st.file_uploader(
-        "Upload updated daily station data",
-        type=["csv"],
-        help=(
-            "Required columns: date, site, ghi_kwh_m2_day. Uploading a CSV "
-            "refreshes the data used for this session; it does not connect "
-            "to a live sensor or weather service."
-        ),
-    )
-
-if history_file is not None:
+def load_optional_csv(relative_path: str):
     try:
-        history = pd.read_csv(history_file)
-    except (pd.errors.ParserError, UnicodeDecodeError) as error:
-        st.error(f"Could not read the uploaded CSV: {error}")
-        st.stop()
-    data_source = "Uploaded CSV"
-elif DAILY_DATA_FILE.exists():
-    history = load_default_history()
-    data_source = "Bundled station dataset"
-else:
-    st.error(
-        "The bundled daily dataset is missing. Upload a prepared daily CSV "
-        "with `date`, `site`, and `ghi_kwh_m2_day` columns."
-    )
+        return load_csv(PROJECT_DIR, relative_path)
+    except FileNotFoundError:
+        return None
+
+
+try:
+    history = load_history()
+except (FileNotFoundError, ValueError) as error:
+    st.error(str(error))
     st.stop()
 
-required_columns = {"date", "site", TARGET_COLUMN}
-missing_columns = required_columns.difference(history.columns)
-if missing_columns:
-    st.error(
-        "The daily dataset is missing required columns: "
-        + ", ".join(sorted(missing_columns))
-    )
-    st.stop()
 
-history = history[["date", "site", TARGET_COLUMN]].copy()
-history["date"] = pd.to_datetime(
-    history["date"],
-    errors="coerce",
-).dt.normalize()
-history["site"] = history["site"].astype("string").str.strip()
-history[TARGET_COLUMN] = pd.to_numeric(
-    history[TARGET_COLUMN],
-    errors="coerce",
-)
-valid_ghi = np.isfinite(history[TARGET_COLUMN].to_numpy(dtype=float))
-valid_rows = (
-    history["date"].notna().to_numpy()
-    & history["site"].notna().to_numpy()
-    & valid_ghi
-)
-invalid_row_count = int((~valid_rows).sum())
-if invalid_row_count:
-    st.warning(
-        f"Ignored {invalid_row_count} rows with invalid dates, site names, "
-        "or non-finite GHI values."
-    )
-    history = history.loc[valid_rows].copy()
+def station_latest(station: str):
+    site = history.loc[history["site"] == station]
+    return site["date"].max(), int(len(site)), float(site[TARGET_COLUMN].mean())
 
-if history.empty:
-    st.error("No valid daily station readings are available.")
-    st.stop()
-if (history[TARGET_COLUMN] < 0).any():
-    st.error(
-        "Daily GHI values cannot be negative. Correct the uploaded data "
-        "before forecasting."
-    )
-    st.stop()
-if history.duplicated(["site", "date"]).any():
-    st.error("The daily dataset contains duplicate site/date rows.")
-    st.stop()
-
-unsupported_sites = sorted(set(history["site"]) - set(TRAINED_SITES))
-if unsupported_sites:
-    st.warning(
-        "Rows for untrained stations were ignored: "
-        + ", ".join(unsupported_sites)
-    )
-    history = history.loc[history["site"].isin(TRAINED_SITES)].copy()
-
-available_sites = [
-    site for site in TRAINED_SITES if site in set(history["site"])
-]
-if not available_sites:
-    st.error(
-        "The dataset must contain Castlereagh or Ridiyagama station data."
-    )
-    st.stop()
 
 with st.sidebar:
-    if data_source == "Uploaded CSV":
-        st.caption("Source: uploaded readings · refresh the file to update.")
-    else:
-        st.caption("Source: saved local station data · not automatically live.")
+    st.markdown("## Sri Lanka Solar Intelligence")
+    page = st.radio(
+        "Navigation",
+        [
+            "Home",
+            "Historical Data Analysis",
+            "Model Performance",
+            "Forecast Dashboard",
+            "Station Comparison",
+            "About and Methodology",
+        ],
+    )
+    st.divider()
+    st.caption("World Bank / ENERGYDATA.INFO")
+    st.caption("Processed daily GHI: 2024-01-13 to 2026-06-29")
 
-    preferred_site_index = (
-        available_sites.index("Castlereagh")
-        if "Castlereagh" in available_sites
-        else 0
-    )
-    site = st.selectbox(
-        "Measurement station",
-        available_sites,
-        index=preferred_site_index,
-    )
 
-site_history = (
-    history.loc[history["site"] == site]
-    .sort_values("date")
-    .reset_index(drop=True)
-)
-site_dates = pd.DatetimeIndex(site_history["date"].unique()).sort_values()
-available_date_set = set(site_dates)
-origin_dates = [
-    date
-    for date in site_dates
-    if all(
-        date - pd.Timedelta(days=offset) in available_date_set
-        for offset in range(30)
+if page == "Home":
+    st.title("Sri Lanka Solar Intelligence")
+    st.markdown(
+        "### Daily Global Horizontal Irradiance prediction and analysis"
     )
-]
-if not origin_dates:
-    st.error(
-        f"{site} needs at least 30 consecutive daily GHI readings before "
-        "a forecast can be made."
-    )
-    st.stop()
-
-with st.sidebar:
-    cutoff_date = st.date_input(
-        "Forecast origin (data through)",
-        value=origin_dates[-1].date(),
-        min_value=origin_dates[0].date(),
-        max_value=origin_dates[-1].date(),
-    )
-    forecast_horizon = st.selectbox(
-        "Future forecast horizon",
-        list(FORECAST_HORIZONS),
-        help=(
-            "Forecasts beyond one day recursively feed model predictions "
-            "back into their own inputs."
-        ),
-    )
-    history_window = st.selectbox(
-        "Historical chart window",
-        list(HISTORY_WINDOWS),
-        index=2,
-    )
-    forecast_requested = st.button(
-        "Generate forecast",
-        type="primary",
-        use_container_width=True,
+    st.info(
+        "GHI is solar radiation received on a horizontal surface. "
+        "This project does not predict electricity production."
     )
 
-origin = pd.Timestamp(cutoff_date).normalize()
-latest_observation_date = site_history["date"].max()
-latest_observation = site_history.loc[
-    site_history["date"] == latest_observation_date,
-    TARGET_COLUMN,
-].iloc[-1]
-days_since_observation = (
-    pd.Timestamp.now().normalize() - latest_observation_date
-).days
+    cols = st.columns(4)
+    total = len(history)
+    cols[0].metric("Site-days", f"{total:,}")
+    cols[1].metric("Stations", "2")
+    cols[2].metric("First observation", history["date"].min().strftime("%Y-%m-%d"))
+    cols[3].metric("Latest observation", history["date"].max().strftime("%Y-%m-%d"))
 
-st.markdown(
-    "Explore historical station measurements, then generate a forecast from "
-    "the selected cutoff date. The app forecasts GHI irradiation, not PV "
-    "electricity generation."
-)
-if days_since_observation > 1:
-    st.warning(
-        f"The latest {site} observation is **{latest_observation_date:%Y-%m-%d}** "
-        f"({days_since_observation} days old). This is a forecast from saved "
-        "or uploaded historical data, not a live weather forecast. Upload "
-        "new station readings to refresh its starting point."
-    )
-elif days_since_observation < 0:
-    st.warning(
-        "The dataset contains a future-dated observation. Verify its date "
-        "before interpreting forecasts."
-    )
-else:
-    st.success(
-        f"Recent station data is available through "
-        f"**{latest_observation_date:%Y-%m-%d}**. Forecasts still use only "
-        "the uploaded measurements and are not connected to a live feed."
-    )
+    site_cols = st.columns(2)
+    for col, station in zip(site_cols, STATIONS):
+        latest, count, average = station_latest(station)
+        with col:
+            st.subheader(station)
+            st.metric("Latest measurement", latest.strftime("%Y-%m-%d"))
+            st.metric("Historical site-days", f"{count:,}")
+            st.metric("Mean daily GHI", f"{average:.2f} kWh/m²/day")
 
-recent_observations = site_history.loc[site_history["date"] <= origin]
-recent_mean = recent_observations.tail(30)[TARGET_COLUMN].mean()
-summary_columns = st.columns(2)
-summary_columns[0].metric(
-    "Latest GHI",
-    f"{latest_observation:.2f}",
-    help=(
-        "kWh/m²/day. Latest "
-        f"{site} observation in the selected dataset."
-    ),
-)
-summary_columns[1].metric(
-    "30-day mean GHI",
-    f"{recent_mean:.2f}",
-    help="kWh/m²/day.",
-)
-st.caption(
-    f"Data through {origin:%Y-%m-%d} · Source: {data_source} · "
-    "GHI in kWh/m²/day."
-)
+    st.divider()
+    left, right = st.columns([1.15, 1])
+    with left:
+        st.subheader("Project scope")
+        st.markdown(
+            """
+            - **Purpose:** academic analysis and next-day GHI regression.
+            - **Forecast horizons:** next day, 30 days, 183 days, 365 days,
+              and a five-year exploratory monthly-average projection.
+            - **Model:** existing chronological machine-learning system.
+            - **Geography:** Castlereagh and Ridiyagama only.
+            """
+        )
+    with right:
+        st.subheader("Source and attribution")
+        st.markdown(
+            """
+            **Publisher:** World Bank Group  
+            **Platform:** ENERGYDATA.INFO  
+            **License:** Creative Commons Attribution 4.0 (CC BY 4.0)
 
-forecast_tab, trends_tab, performance_tab = st.tabs(
-    ["Forecast", "History & trends", "Model performance"]
-)
+            [Original source](https://energydata.info/dataset/sri-lanka-solar-radiation-measurement-data)
 
-with forecast_tab:
-    st.subheader(f"{forecast_horizon} projection")
-    st.caption(
-        f"Station: {site} · Inputs stop at {origin:%Y-%m-%d} · "
-        f"Model: {selected_model_name}"
-    )
-    if forecast_horizon != "Next day":
-        st.warning(
-            "Experimental recursive projection: this model was evaluated "
-            "for one-day-ahead forecasting only. Forecasted GHI is reused "
-            "as future input; no weather forecast is supplied, and calibrated "
-            "uncertainty intervals are not available. Long-range values are "
-            "illustrative, not reliable climate or resource forecasts."
+            Data/information obtained from the World Bank via ENERGYDATA.INFO,
+            under a project funded by the World Bank Group.
+            """
         )
 
-    if forecast_requested:
-        forecast_end = origin + FORECAST_HORIZONS[forecast_horizon]
-        if days_since_observation > 1:
-            st.warning(
-                f"Historical replay only: saved {site} readings end on "
-                f"{latest_observation_date:%Y-%m-%d}. This projection uses "
-                f"data through {origin:%Y-%m-%d} and its first target is "
-                f"{origin + pd.Timedelta(days=1):%Y-%m-%d}; it is not a "
-                "forecast for the current date."
-            )
-        try:
-            forecast = recursive_daily_forecast(
-                model,
-                history,
-                site,
-                origin,
-                forecast_end,
-            )
-        except ValueError as error:
-            st.error(f"Could not generate the forecast: {error}")
-        else:
-            clipped_count = int((forecast["raw_prediction"] < 0).sum())
-            if clipped_count:
-                st.warning(
-                    f"{clipped_count} negative model outputs were clipped to "
-                    "zero because daily GHI cannot be negative."
-                )
-            forecast_columns = st.columns(3)
-            forecast_columns[0].metric(
-                "Mean GHI",
-                f"{forecast[FORECAST_COLUMN].mean():.2f}",
-                help="kWh/m²/day.",
-            )
-            forecast_columns[1].metric(
-                "Final-day GHI",
-                f"{forecast[FORECAST_COLUMN].iloc[-1]:.2f}",
-                help="kWh/m²/day.",
-            )
-            forecast_columns[2].metric(
-                "End date",
-                f"{forecast['date'].iloc[-1]:%d %b}",
-            )
-            st.caption("Projected GHI values are in kWh/m²/day.")
-            if METRICS_FILE.exists():
-                forecast_metrics = pd.read_csv(METRICS_FILE)
-                test_metric = forecast_metrics.loc[
-                    (forecast_metrics["split"] == "test")
-                    & (forecast_metrics["site_scope"] == site)
-                    & (forecast_metrics["model"] == selected_model_name),
-                    "mae",
-                ]
-                if not test_metric.empty:
-                    st.caption(
-                        f"One-day-ahead held-out test MAE for {site}: "
-                        f"{test_metric.iloc[0]:.2f} kWh/m²/day. This is a "
-                        "historical average error, not a confidence interval."
-                    )
+    st.warning(
+        "Only two stations are represented. Results cannot establish "
+        "nationwide representativeness. Five-year output is exploratory "
+        "and is not a validated forecast."
+    )
 
-            recent_start = origin - pd.Timedelta(days=30)
-            recent_history = site_history.loc[
-                site_history["date"].between(recent_start, origin)
-            ]
-            figure = go.Figure()
-            figure.add_trace(
-                go.Scatter(
-                    x=recent_history["date"],
-                    y=recent_history[TARGET_COLUMN],
-                    mode="lines",
-                    name="Observed daily GHI",
-                    line={"color": "#274c77", "width": 2},
-                )
-            )
-            figure.add_trace(
-                go.Scatter(
-                    x=forecast["date"],
-                    y=forecast[FORECAST_COLUMN],
-                    mode="lines",
-                    name="Recursive projection",
-                    line={"color": "#f28e2b", "width": 2.5},
-                )
-            )
-            figure.add_vline(
-                x=origin.to_pydatetime(),
-                line_dash="dash",
-                line_color="#7c8794",
-                annotation_text="Forecast origin",
-            )
-            figure.update_layout(
-                title="Observed history and projected daily GHI",
-                xaxis_title="Date",
-                yaxis_title="Daily GHI (kWh/m²/day)",
-                template="plotly_white",
-                height=480,
-                hovermode="x unified",
-                legend={"orientation": "h", "y": 1.12},
-                margin={"l": 10, "r": 10, "t": 70, "b": 10},
-            )
-            figure.update_yaxes(rangemode="tozero", gridcolor="#e8edf2")
-            figure.update_xaxes(showgrid=False)
-            st.plotly_chart(
-                figure,
-                use_container_width=True,
-                config={"displaylogo": False},
-            )
-            st.caption(
-                "The orange line is a recursive model projection. It is not "
-                "a live meteorological forecast, and no confidence interval "
-                "is implied."
-            )
-    else:
-        st.info(
-            "Choose a station, forecast origin, and horizon in the sidebar, "
-            "then select **Generate forecast**."
+
+elif page == "Historical Data Analysis":
+    st.title("Historical Data Analysis")
+    control_left, control_right = st.columns([1, 3])
+    station_filter = control_left.selectbox(
+        "Station",
+        ["Both stations", *STATIONS],
+    )
+    min_date = history["date"].min().date()
+    max_date = history["date"].max().date()
+    date_range = control_right.slider(
+        "Date range",
+        min_value=min_date,
+        max_value=max_date,
+        value=(min_date, max_date),
+        format="YYYY-MM-DD",
+    )
+
+    filtered = history[
+        history["date"].between(
+            pd.Timestamp(date_range[0]),
+            pd.Timestamp(date_range[1]),
         )
-
-with trends_tab:
-    st.subheader(f"{site} historical solar profile")
-    history_through_origin = site_history.loc[
-        site_history["date"] <= origin
     ].copy()
-    selected_window_offset = HISTORY_WINDOWS[history_window]
-    if selected_window_offset is None:
-        window_start = history_through_origin["date"].min()
-    else:
-        window_start = origin - selected_window_offset
-    displayed_history = history_through_origin.loc[
-        history_through_origin["date"] >= window_start
-    ]
-    if history_window == "5 years":
-        st.caption(
-            "Showing all available observations within the selected 5-year "
-            "window; the local record may cover less than five years."
-        )
-    else:
-        st.caption(
-            f"Observed daily GHI from {displayed_history['date'].min():%Y-%m-%d} "
-            f"through {origin:%Y-%m-%d}. Missing dates are not interpolated."
-        )
+    if station_filter != "Both stations":
+        filtered = filtered.loc[filtered["site"] == station_filter]
 
-    history_figure = go.Figure(
-        go.Scatter(
-            x=displayed_history["date"],
-            y=displayed_history[TARGET_COLUMN],
-            mode="lines",
-            name="Observed daily GHI",
-            line={"color": "#287271", "width": 1.8},
-        )
+    fig = px.line(
+        filtered,
+        x="date",
+        y=TARGET_COLUMN,
+        color="site",
+        title="Daily GHI Trend",
+        labels={"date": "Date", TARGET_COLUMN: "Daily GHI (kWh/m²/day)"},
     )
-    history_figure.update_layout(
-        title=f"Daily GHI · {history_window}",
-        xaxis_title="Date",
-        yaxis_title="Daily GHI (kWh/m²/day)",
-        template="plotly_white",
-        height=430,
-        hovermode="x unified",
-        margin={"l": 10, "r": 10, "t": 60, "b": 10},
+    fig.update_layout(template="plotly_white", hovermode="x unified")
+    fig.update_yaxes(rangemode="tozero")
+    st.plotly_chart(fig, use_container_width=True)
+
+    monthly = filtered.assign(
+        month=filtered["date"].dt.to_period("M").dt.to_timestamp()
+    ).groupby(["month", "site"], as_index=False)[TARGET_COLUMN].mean()
+    annual = filtered.assign(
+        year=filtered["date"].dt.year
+    ).groupby(["year", "site"], as_index=False)[TARGET_COLUMN].mean()
+
+    chart_left, chart_right = st.columns(2)
+    monthly_fig = px.line(
+        monthly,
+        x="month",
+        y=TARGET_COLUMN,
+        color="site",
+        title="Monthly Average GHI",
+        labels={"month": "Month", TARGET_COLUMN: "Mean GHI (kWh/m²/day)"},
     )
-    history_figure.update_yaxes(rangemode="tozero", gridcolor="#e8edf2")
-    history_figure.update_xaxes(showgrid=False)
-    st.plotly_chart(
-        history_figure,
+    monthly_fig.update_layout(template="plotly_white")
+    chart_left.plotly_chart(monthly_fig, use_container_width=True)
+
+    annual_fig = px.bar(
+        annual,
+        x="year",
+        y=TARGET_COLUMN,
+        color="site",
+        barmode="group",
+        title="Annual Average GHI",
+        labels={"year": "Year", TARGET_COLUMN: "Mean GHI (kWh/m²/day)"},
+    )
+    annual_fig.update_layout(template="plotly_white")
+    chart_right.plotly_chart(annual_fig, use_container_width=True)
+
+    station_comparison = px.box(
+        filtered,
+        x="site",
+        y=TARGET_COLUMN,
+        color="site",
+        title="GHI Distribution by Station",
+        labels={"site": "Station", TARGET_COLUMN: "Daily GHI (kWh/m²/day)"},
+    )
+    station_comparison.update_layout(template="plotly_white", showlegend=False)
+    st.plotly_chart(station_comparison, use_container_width=True)
+
+    st.subheader("Historical data table")
+    st.dataframe(
+        filtered.sort_values(["date", "site"]),
         use_container_width=True,
-        config={"displaylogo": False},
+        hide_index=True,
+    )
+    st.download_button(
+        "Download filtered historical CSV",
+        data=filtered.to_csv(index=False).encode("utf-8"),
+        file_name="sri_lanka_solar_filtered_history.csv",
+        mime="text/csv",
     )
 
-    monthly_history = (
-        displayed_history.set_index("date")[TARGET_COLUMN]
-        .resample("MS")
-        .mean()
-        .dropna()
-    )
-    monthly_figure = go.Figure(
-        go.Bar(
-            x=monthly_history.index,
-            y=monthly_history,
-            marker_color="#4c956c",
-            name="Monthly mean",
-        )
-    )
-    monthly_figure.update_layout(
-        title="Monthly mean daily GHI",
-        xaxis_title="Month",
-        yaxis_title="Mean daily GHI (kWh/m²/day)",
-        template="plotly_white",
-        height=350,
-        margin={"l": 10, "r": 10, "t": 60, "b": 10},
-    )
-    monthly_figure.update_yaxes(rangemode="tozero", gridcolor="#e8edf2")
-    monthly_figure.update_xaxes(showgrid=False)
-    st.plotly_chart(
-        monthly_figure,
-        use_container_width=True,
-        config={"displaylogo": False},
-    )
 
-with performance_tab:
-    st.subheader("Chronological model evaluation")
+elif page == "Model Performance":
+    st.title("Model Performance")
     st.caption(
-        "The production model is chosen on validation MAE. Test results are "
-        "shown for final evaluation and are not used to select a model."
+        "Rolling one-day-ahead evaluation and fixed-origin recursive "
+        "multi-horizon backtesting are different methods."
     )
-    if METRICS_FILE.exists():
-        metrics = pd.read_csv(METRICS_FILE)
-        metric_controls = st.columns(2)
-        metric_split = metric_controls[0].selectbox(
-            "Evaluation period",
-            ["test", "validation", "train"],
-            key="metric_split",
-        )
-        metric_scopes = metrics.loc[
-            metrics["split"] == metric_split,
-            "site_scope",
-        ].dropna().unique().tolist()
-        default_scope = site if site in metric_scopes else "Combined"
-        selected_scope = metric_controls[1].selectbox(
-            "Evaluation scope",
-            metric_scopes,
-            index=metric_scopes.index(default_scope),
-            key="metric_scope",
-        )
-        selected_metrics = metrics.loc[
-            (metrics["split"] == metric_split)
-            & (metrics["site_scope"] == selected_scope),
-            ["model", "n_samples", "mae", "rmse", "r2"],
-        ].sort_values("mae")
-        sample_count = (
-            int(selected_metrics["n_samples"].iloc[0])
-            if not selected_metrics.empty
-            else 0
-        )
-        st.dataframe(
-            selected_metrics[["model", "mae", "rmse", "r2"]]
-            .round(3)
-            .rename(
-                columns={
+
+    validation_metrics = load_optional_csv("reports/daily_ghi_model_metrics.csv")
+    test_metrics = load_optional_csv("reports/final_test_metrics.csv")
+
+    tab_validation, tab_test, tab_backtesting = st.tabs(
+        ["Validation and Baselines", "Final Test", "Multi-Horizon Backtesting"]
+    )
+
+    with tab_validation:
+        if validation_metrics is None:
+            st.warning("Validation metrics report is unavailable.")
+        else:
+            combined = validation_metrics[
+                validation_metrics["split"] == "validation"
+            ]
+            combined = combined[
+                combined["site_scope"].isin(["Combined", "All"])
+            ]
+            if combined.empty:
+                combined = validation_metrics[
+                    validation_metrics["split"] == "validation"
+                ]
+                combined = combined[combined["site_scope"] == "Combined"]
+            st.subheader("Validation metrics")
+            st.dataframe(
+                combined.rename(columns={
                     "model": "Model",
                     "mae": "MAE",
                     "rmse": "RMSE",
                     "r2": "R²",
-                }
-            ),
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "MAE": st.column_config.NumberColumn("MAE", format="%.2f"),
-                "RMSE": st.column_config.NumberColumn("RMSE", format="%.2f"),
-                "R²": st.column_config.NumberColumn("R²", format="%.2f"),
-            },
+                    "n_samples": "Evaluated site-days",
+                })[
+                    ["Model", "MAE", "RMSE", "R²", "Evaluated site-days"]
+                ].round(3),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    with tab_test:
+        if test_metrics is None:
+            st.warning("Final test metrics report is unavailable.")
+        else:
+            st.subheader("Held-out final test")
+            st.dataframe(
+                test_metrics.rename(columns={
+                    "station": "Station",
+                    "model": "Model",
+                    "MAE": "MAE",
+                    "RMSE": "RMSE",
+                    "R2": "R²",
+                }),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    with tab_backtesting:
+        comparison = load_optional_csv(
+            "reports/backtesting/backtest_horizon_comparison.csv"
         )
+        skipped = load_optional_csv(
+            "reports/backtesting/backtest_skipped_evaluations.csv"
+        )
+        if comparison is None:
+            st.warning("Multi-horizon backtesting comparison is unavailable.")
+        else:
+            combined = comparison[comparison["station"] == "All"].copy()
+            fig = px.bar(
+                combined,
+                x="horizon_days",
+                y="MAE",
+                color="model",
+                barmode="group",
+                title="Combined Multi-Horizon MAE",
+                labels={
+                    "horizon_days": "Forecast horizon (days)",
+                    "MAE": "MAE (kWh/m²/day)",
+                },
+            )
+            fig.update_layout(template="plotly_white")
+            st.plotly_chart(fig, use_container_width=True)
+            st.dataframe(
+                combined.rename(columns={
+                    "model": "Model",
+                    "horizon_days": "Horizon (days)",
+                    "evaluated_origins": "Evaluated origins",
+                    "evaluated_observations": "Evaluated observations",
+                    "MAE": "MAE",
+                    "RMSE": "RMSE",
+                    "R2": "R²",
+                }).round(4),
+                use_container_width=True,
+                hide_index=True,
+            )
+        if skipped is not None and not skipped.empty:
+            st.subheader("Missing or skipped combinations")
+            st.dataframe(skipped, use_container_width=True, hide_index=True)
+        else:
+            st.success("No skipped backtesting combinations were recorded.")
+
         st.caption(
-            f"MAE and RMSE are in kWh/m²/day; R² is unitless. "
-            f"Evaluation uses {sample_count} site-day records."
+            "The rolling one-day system repeatedly updates using new history. "
+            "Fixed-origin backtesting holds each origin fixed and recursively "
+            "predicts for the whole selected horizon."
         )
 
-        st.markdown("#### Actual versus predicted")
-        prediction_split = st.selectbox(
-            "Prediction period",
-            ["test", "validation"],
-            key="prediction_split",
+
+elif page == "Forecast Dashboard":
+    st.title("Forecast Dashboard")
+    station = st.selectbox("Measurement station", STATIONS)
+    horizon = st.selectbox(
+        "Forecast horizon",
+        [
+            "Next day",
+            "30 days",
+            "183 days",
+            "365 days",
+            "Five-year exploratory projection",
+        ],
+    )
+
+    try:
+        forecast = select_station_forecast(horizon, station, PROJECT_DIR)
+    except (FileNotFoundError, ValueError) as error:
+        st.error(f"Forecast unavailable: {error}")
+        st.stop()
+
+    reference = pd.Timestamp(forecast["forecast_reference_date"].iloc[0])
+    start = pd.Timestamp(forecast["forecast_date"].min())
+    end = pd.Timestamp(forecast["forecast_date"].max())
+    values = forecast["predicted_ghi_kwh_m2_day"].astype(float)
+
+    st.markdown("#### Forecast period")
+    metric_cols = st.columns(5)
+    metric_cols[0].metric("Last actual date", reference.strftime("%Y-%m-%d"))
+    metric_cols[1].metric("Forecast start", start.strftime("%Y-%m-%d"))
+    metric_cols[2].metric("Forecast end", end.strftime("%Y-%m-%d"))
+    metric_cols[3].metric("Mean projected GHI", f"{values.mean():.2f}")
+    metric_cols[4].metric("Minimum / maximum", f"{values.min():.2f} / {values.max():.2f}")
+
+    if horizon == "Five-year exploratory projection":
+        st.error(
+            "EXPLORATORY PROJECTION – NOT A VALIDATED FORECAST"
         )
-        prediction_file = (
-            TEST_PREDICTIONS_FILE
-            if prediction_split == "test"
-            else VALIDATION_PREDICTIONS_FILE
-        )
-        if prediction_file.exists():
-            predictions = pd.read_csv(
-                prediction_file,
-                parse_dates=["target_date"],
-            )
-            site_predictions = predictions.loc[
-                predictions["site"] == site
-            ].sort_values("target_date")
-            prediction_columns = [
-                column
-                for column in site_predictions.columns
-                if column.endswith("_prediction")
-            ]
-            prediction_names = {
-                column: column.removesuffix("_prediction")
-                .replace("_", " ")
-                .title()
-                for column in prediction_columns
-            }
-            if prediction_columns:
-                selected_prediction = st.selectbox(
-                    "Model prediction",
-                    prediction_columns,
-                    index=(
-                        prediction_columns.index(
-                            f"{selected_model_name.lower().replace(' ', '_')}_prediction"
-                        )
-                        if f"{selected_model_name.lower().replace(' ', '_')}_prediction"
-                        in prediction_columns
-                        else 0
-                    ),
-                    format_func=lambda column: prediction_names[column],
-                    key="prediction_model",
-                )
-                figure = go.Figure()
-                figure.add_trace(
-                    go.Scatter(
-                        x=site_predictions["target_date"],
-                        y=site_predictions["actual_ghi_kwh_m2_day"],
-                        mode="lines",
-                        name="Actual",
-                        line={"color": "#274c77", "width": 2},
-                    )
-                )
-                figure.add_trace(
-                    go.Scatter(
-                        x=site_predictions["target_date"],
-                        y=site_predictions[selected_prediction],
-                        mode="lines",
-                        name=prediction_names[selected_prediction],
-                        line={"color": "#f28e2b", "width": 2},
-                    )
-                )
-                figure.update_layout(
-                    title=f"{site} · {prediction_split.title()} period",
-                    xaxis_title="Target date",
-                    yaxis_title="Daily GHI (kWh/m²/day)",
-                    template="plotly_white",
-                    height=410,
-                    hovermode="x unified",
-                    legend={"orientation": "h", "y": 1.12},
-                    margin={"l": 10, "r": 10, "t": 65, "b": 10},
-                )
-                figure.update_yaxes(rangemode="tozero", gridcolor="#e8edf2")
-                figure.update_xaxes(showgrid=False)
-                st.plotly_chart(
-                    figure,
-                    use_container_width=True,
-                    config={"displaylogo": False},
-                )
-        else:
-            st.warning(
-                f"No {prediction_split} prediction report found. "
-                "Run the model training script to generate it."
-            )
-    else:
         st.warning(
-            "Model evaluation reports are missing. Run "
-            "`python src\\train_daily_ghi_model.py` to generate them."
+            "This projection assumes historical monthly averages remain "
+            "representative. It is not a trained five-year prediction model "
+            "and does not mix with CatBoost forecasts."
         )
+    else:
+        st.info(
+            "The displayed values come from existing recursive CatBoost "
+            "forecast outputs. Past forecast horizons are not live forecasts."
+        )
+
+    fig = px.line(
+        forecast,
+        x="forecast_date",
+        y="predicted_ghi_kwh_m2_day",
+        title=f"{station} · {horizon}",
+        labels={
+            "forecast_date": "Forecast date",
+            "predicted_ghi_kwh_m2_day": "Projected GHI (kWh/m²/day)",
+        },
+    )
+    fig.update_traces(line={"color": "#e67e22", "width": 2})
+    fig.update_layout(template="plotly_white", hovermode="x unified")
+    fig.update_yaxes(rangemode="tozero")
+    st.plotly_chart(fig, use_container_width=True)
+
+    display = forecast.rename(columns={
+        "forecast_date": "Forecast date",
+        "forecast_step": "Forecast step",
+        "predicted_ghi_kwh_m2_day": "Projected GHI (kWh/m²/day)",
+    })[
+        ["Forecast date", "Forecast step", "Projected GHI (kWh/m²/day)"]
+    ]
+    st.dataframe(display, use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download forecast CSV",
+        data=display.to_csv(index=False).encode("utf-8"),
+        file_name=f"{station.lower()}_{horizon.replace(' ', '_')}_forecast.csv",
+        mime="text/csv",
+    )
+
+
+elif page == "Station Comparison":
+    st.title("Station Comparison")
+    comparison_rows = []
+    for station in STATIONS:
+        latest, count, average = station_latest(station)
+        comparison_rows.append({
+            "Station": station,
+            "Latest observation": latest.strftime("%Y-%m-%d"),
+            "Site-days": count,
+            "Mean GHI (kWh/m²/day)": average,
+        })
+    st.dataframe(pd.DataFrame(comparison_rows), use_container_width=True, hide_index=True)
+
+    month_pattern = history.assign(
+        month=history["date"].dt.month
+    ).groupby(["month", "site"], as_index=False)[TARGET_COLUMN].mean()
+    fig = px.line(
+        month_pattern,
+        x="month",
+        y=TARGET_COLUMN,
+        color="site",
+        title="Monthly GHI Pattern",
+        labels={"month": "Calendar month", TARGET_COLUMN: "Mean GHI (kWh/m²/day)"},
+    )
+    fig.update_layout(template="plotly_white")
+    st.plotly_chart(fig, use_container_width=True)
+
+    forecast_rows = []
+    for horizon in ["Next day", "30 days", "183 days", "365 days"]:
+        for station in STATIONS:
+            try:
+                selected = select_station_forecast(horizon, station, PROJECT_DIR)
+            except (FileNotFoundError, ValueError):
+                continue
+            forecast_rows.append({
+                "Station": station,
+                "Horizon": horizon,
+                "Mean projected GHI": selected["predicted_ghi_kwh_m2_day"].mean(),
+            })
+    if forecast_rows:
+        forecast_comparison = pd.DataFrame(forecast_rows)
+        st.dataframe(
+            forecast_comparison.round(3),
+            use_container_width=True,
+            hide_index=True,
+        )
+    st.warning(
+        "Castlereagh and Ridiyagama provide only two local samples. "
+        "They cannot represent all climates or regions of Sri Lanka."
+    )
+
+
+else:
+    st.title("About and Methodology")
+    st.markdown(
+        """
+        ## Dataset
+
+        Measurements originate from the World Bank Group's Sri Lanka Solar
+        Radiation Measurement Data, hosted on ENERGYDATA.INFO and licensed under
+        CC BY 4.0.
+
+        ## Data preparation
+
+        One-minute GHI measurements were inspected, timestamps validated,
+        duplicate timestamps investigated, negative readings clipped to zero,
+        and daily GHI integrated to kWh/m²/day. Days below 95% coverage were
+        excluded.
+
+        ## Features and split
+
+        The existing model uses station, calendar, lag, and rolling GHI features.
+        Training and evaluation use chronological splits. The final test period
+        is not used for model selection.
+
+        ## Models
+
+        Persistence baselines were compared with Linear Regression, Random
+        Forest, Gradient Boosting, and CatBoost. Hyperparameters were selected
+        through Optuna where applicable and expanding-window chronological
+        validation. The dashboard does not retrain or tune models.
+
+        ## Recursive forecasting
+
+        For 30-, 183-, and 365-day horizons, earlier forecasts are appended to
+        the input history and reused for later lag and rolling features.
+        Negative model output is clipped consistently to zero.
+
+        ## Multi-horizon backtesting
+
+        Fixed historical origins are evaluated separately from the existing
+        rolling one-day-ahead test. Future actual GHI is not used to calculate
+        recursive features and is used only after forecasting for metrics.
+
+        ## Five-year projection
+
+        **EXPLORATORY PROJECTION – NOT A VALIDATED FORECAST**
+
+        It repeats historical monthly average GHI patterns. It assumes past
+        monthly averages remain representative and is not a trained five-year
+        model.
+
+        ## Limitations
+
+        - Approximately two years of data.
+        - Only two measurement stations.
+        - No nationwide coverage.
+        - Measurement and coverage variability.
+        - Recursive forecast uncertainty increases over longer horizons.
+        - No calibrated long-range uncertainty intervals.
+        - GHI does not equal PV electricity production.
+        """
+    )

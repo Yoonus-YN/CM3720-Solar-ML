@@ -1,0 +1,7 @@
+site,forecast_origin,horizon_days,reason
+Castlereagh,2025-04-12,365,"Missing 90 future date(s); first missing: 2026-01-13, 2026-01-14, 2026-01-15, 2026-01-16, 2026-01-17..."
+Castlereagh,2025-07-12,365,"Missing 181 future date(s); first missing: 2026-01-13, 2026-01-14, 2026-01-15, 2026-01-16, 2026-01-17..."
+Ridiyagama,2025-07-12,365,"Missing 13 future date(s); first missing: 2026-06-30, 2026-07-01, 2026-07-02, 2026-07-03, 2026-07-04..."
+Castlereagh,2025-10-12,183,"Missing 91 future date(s); first missing: 2026-01-13, 2026-01-14, 2026-01-15, 2026-01-16, 2026-01-17..."
+Castlereagh,2025-10-12,365,"Missing 273 future date(s); first missing: 2026-01-13, 2026-01-14, 2026-01-15, 2026-01-16, 2026-01-17..."
+Ridiyagama,2025-10-12,365,"Missing 105 future date(s); first missing: 2026-06-30, 2026-07-01, 2026-07-02, 2026-07-03, 2026-07-04..."
